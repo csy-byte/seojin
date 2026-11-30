@@ -51,6 +51,7 @@ const WalkGame = {
     const prints = [];        // 발자국
     const fx = [];            // "으악 똥!" 같은 글자 효과
     let reaction = null;      // 지금 지니 반응 { type, t0 }
+    let walkImg = null;       // 지니 사진 (assets/walk_jini.png)
 
     // ---------- 같은 길 만들기: 씨앗(seed)이 같으면 항상 같은 난수가 나와요 ----------
     function makeRandom(seed) {
@@ -113,6 +114,8 @@ const WalkGame = {
         const c = p.createCanvas(stage.clientWidth, stage.clientHeight);
         c.parent(stage);
         p.pixelDensity(Math.min(2, window.devicePixelRatio || 1));
+        // 지니 사진 (Figma '코드용 사진'의 walk_jini). 없으면 그림 지니
+        p.loadImage("assets/walk_jini.png", (img) => { walkImg = img; }, () => { walkImg = null; });
         layout();
       };
       p.windowResized = () => { p.resizeCanvas(stage.clientWidth, stage.clientHeight); layout(); };
@@ -431,6 +434,24 @@ const WalkGame = {
         }
       }
 
+      // ---------- 지니 사진 (위에서 본 뒷모습 + 목줄) ----------
+      // 걸을 땐 통통 튀면서 좌우로 살랑, 부딪히면 부르르. 머리 꼭대기를 그림 지니 머리 자리에 맞춰요
+      function drawPhotoDog(now, k, stunned, moving, step, bob, shake, lean01) {
+        const h = C.PHOTO_HEIGHT * k, w = h * (walkImg.width / walkImg.height);
+        const [ax, ay] = C.PHOTO_ANCHOR;
+        p.push();
+        p.translate(laneX(dogX) + shake, dogY() - bob);
+        // 그림자
+        p.noStroke(); p.fill(53, 5, 5, 25);
+        p.ellipse(0, 70 * k + bob, 96 * k, 22 * k);
+        // 움직이는 쪽으로 기울기 + 걸음마다 살랑살랑
+        p.rotate(lean01 * 0.5 + (moving ? Math.sin(step) * 0.05 : 0));
+        if (stunned && reaction && reaction.type === "chicken") p.rotate(Math.sin(now * 0.02) * 0.08); // 치킨 냠냠
+        p.imageMode(p.CORNER);
+        p.image(walkImg, -w * ax, -134 * k - h * ay, w, h);
+        p.pop();
+      }
+
       // ---------- 지니 (뒷모습, Figma: 머리 + 몸통 + 귀 2 + 꼬리) ----------
       function drawDog() {
         const now = p.millis();
@@ -444,6 +465,12 @@ const WalkGame = {
         const bob = moving ? Math.abs(Math.sin(step)) * 4 * k : 0;
         const shake = stunned && reaction && reaction.type !== "chicken" ? Math.sin(now * 0.07) * 5 * k : 0;
         const lean01 = (targetX - dogX) * 0.9; // 움직이는 쪽으로 몸이 살짝 기울어요
+
+        if (walkImg) {
+          drawPhotoDog(now, k, stunned, moving, step, bob, shake, lean01);
+          drawReaction(now, k, x, y, stunned);
+          return;
+        }
 
         p.push();
         p.translate(x + shake, y - bob);
@@ -481,8 +508,11 @@ const WalkGame = {
         p.push(); p.translate(-40 * k + headTurn, -78 * k); p.rotate(-0.55 + flap); p.ellipse(0, 0, 50 * k, 60 * k); p.pop();
         p.push(); p.translate(48 * k + headTurn, -78 * k); p.rotate(0.55 - flap); p.ellipse(0, 0, 50 * k, 60 * k); p.pop();
         p.pop();
+        drawReaction(now, k, x, y, stunned);
+      }
 
-        // 반응 말풍선 아이콘
+      // 반응 말풍선 아이콘
+      function drawReaction(now, k, x, y, stunned) {
         if (stunned && reaction) {
           p.textAlign(p.CENTER, p.CENTER); p.textSize(26 * u);
           const icon = { poop: "💢", trash: "👃", chicken: "🍗", bush: "🌿" }[reaction.type];

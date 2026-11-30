@@ -5,7 +5,8 @@
    1) 막대 안 초록 칸 = 맞춰야 할 음, 노란 칸 = 그럭저럭 맞는 범위
    2) 소리를 내면 내 음 높이가 검은 선으로 보여요 → 선을 초록 칸에 맞추기
    3) 노란 칸 안에 0.5초 머물면 다음 글자로. 그동안 정확했을수록 점수↑ (글자당 최대 100점)
-   4) 정확할수록 지니 꼬리가 빨리 흔들리고 더 활짝 웃어요
+   4) 점수가 높을수록 지니 꼬리가 빨리 흔들리고, 사진이 점점 더 활짝 웃는 얼굴로 바뀌어요
+      (사진: assets/call_face0~2.png + call_tail.png — 없으면 그림으로 대신 그려요)
    점수 = 글자 점수의 합
 
    ※ 옥타브는 상관없어요. 높은 '솔'이든 낮은 '솔'이든 같은 '솔'로 쳐요.
@@ -48,6 +49,8 @@ const CallGame = {
     let excite = 0;           // 글자를 맞췄을 때 잠깐 더 신남
     let wagPhase = 0;
     const pitchHist = [];     // 최근 음 높이 3개 (튀는 값 걸러내기)
+    // 지니 사진 (Figma '코드용 사진'에서 내보낸 것). 다 있어야 사진으로 그려요
+    const photo = { faces: [], tail: null };
     let lastReadAt = 0;
     const fx = [];
 
@@ -90,6 +93,11 @@ const CallGame = {
         const c = p.createCanvas(stage.clientWidth, stage.clientHeight);
         c.parent(stage);
         p.pixelDensity(Math.min(2, window.devicePixelRatio || 1));
+        // 얼굴 3장(0 = 안 웃음, 1 = 살짝, 2 = 활짝) + 꼬리. 4장 모두 같은 크기 칸에 위치가 맞춰져 있어요
+        ["call_face0", "call_face1", "call_face2"].forEach((name, i) => {
+          p.loadImage(`assets/${name}.png`, (img) => { photo.faces[i] = img; }, () => {});
+        });
+        p.loadImage("assets/call_tail.png", (img) => { photo.tail = img; }, () => {});
         layout();
       };
       p.windowResized = () => {
@@ -201,12 +209,15 @@ const CallGame = {
       }
 
       // ---------- 지니 기분 → 꼬리 · 표정 ----------
+      // 기분(joy) = 지금까지 점수(대부분) + 지금 음이 얼마나 맞는지(조금) + 방금 맞춘 기쁨
+      //   → 점수가 쌓일수록 꼬리가 빨라지고 얼굴이 활짝. 지금 잘 부르면 그 자리에서 조금 더 신나요
       function updateMood(dt) {
         const silent = p.millis() - lastVoiceAt > 600;
         const target = running ? (silent ? 0.1 : 0.15 + 0.85 * liveAcc) : 0.3;
         mood += (target - mood) * Math.min(1, dt * 2.5);
         excite = Math.max(0, excite - dt * 0.8);
-        const joy = Math.min(1, mood + excite * 0.6);
+        const scoreLv = Math.min(1, score / C.SMILE_FULL_SCORE);
+        const joy = Math.min(1, scoreLv * C.SCORE_WEIGHT + mood * (1 - C.SCORE_WEIGHT) + excite * 0.4);
         const freq = 0.7 + 7.5 * joy;                 // 1초에 몇 번 흔드는지
         wagPhase += dt * Math.PI * 2 * freq;
         return joy;
@@ -267,7 +278,48 @@ const CallGame = {
         p.endShape(p.CLOSE);
       }
 
+      // ---------- 그리기: 지니 사진 ----------
+      // 사진 칸(280×512)을 지니 자리(Figma x 10~375, y 389~700)에 맞춰요.
+      // 칸의 11%~89% 높이에 지니가 있어서 그 부분이 자리에 꽉 차게
+      function drawPhotoDog(joy) {
+        const boxX = L.tx + 10 * L.s, boxY = L.ty + 389 * L.s;
+        const boxW = 365 * L.s, boxH = 311 * L.s;
+        const ref = photo.faces[0];
+        const ph = boxH / 0.78, pw = ph * (ref.width / ref.height);
+        const x = boxX + (boxW - pw) / 2;
+        const bob = -Math.abs(Math.sin(wagPhase * 0.5)) * 8 * L.s * Math.max(0, joy - 0.4);
+        const y = boxY - 0.11 * ph + bob;
+
+        // 얼굴 고르기: 기분이 FACE_STEPS를 넘을 때마다 한 단계씩 더 활짝
+        let face = 0;
+        C.FACE_STEPS.forEach((t) => { if (joy >= t) face++; });
+        const img = photo.faces[face] || ref;
+
+        p.imageMode(p.CORNER);
+        // 꼬리 (몸 뒤): 꼬리 뿌리(TAIL_PIVOT)를 중심으로 좌우로 흔들어요
+        const [pvx, pvy] = C.TAIL_PIVOT;
+        const amp = p.radians(8 + 24 * joy);
+        p.push();
+        p.translate(x + pw * pvx, y + ph * pvy);
+        p.rotate(Math.sin(wagPhase) * amp);
+        p.image(photo.tail, -pw * pvx, -ph * pvy, pw, ph);
+        p.pop();
+        // 몸 + 얼굴
+        p.image(img, x, y, pw, ph);
+
+        // 아무 소리도 없으면 갸웃 "?"
+        if (running && p.millis() - lastVoiceAt > 1500) {
+          p.noStroke();
+          p.fill(53, 5, 5, 200);
+          p.textAlign(p.CENTER, p.CENTER);
+          p.textSize(44 * L.s);
+          p.text("?", x + pw * 0.2, y + ph * 0.25 + Math.sin(p.millis() * 0.004) * 5 * L.s);
+        }
+      }
+
       function drawDog(joy) {
+        // 사진 4장이 다 불러와졌으면 사진으로, 아니면 아래 그림으로
+        if (photo.tail && photo.faces[0] && photo.faces[1] && photo.faces[2]) return drawPhotoDog(joy);
         p.push();
         p.translate(L.tx, L.ty);
         p.scale(L.s);

@@ -69,6 +69,11 @@ const CONFIG = {
     DASH_CHANCE: 0.22,     // 방향 바꿀 때 우다다 돌진할 확률
     // 카메라가 없는 기기에서 지니를 직접 눌러서 잡을 수 있게 할지
     ALLOW_TOUCH_FALLBACK: true,
+    // 지니 사진 (assets/jini_run0~4.png = 달리기, jini_caught0~1.png = 잡힘)
+    RUN_FRAME_MS: 80,      // 달리기 사진 한 장을 보여 주는 시간 (숫자↓ = 다리가 빨리 움직임)
+    PHOTO_FACES_LEFT: true,// 달리기 사진 속 지니가 왼쪽을 보고 있으면 true → 오른쪽으로 갈 때 뒤집어요
+    PHOTO_SIZE: 2.7,       // 사진 가로 크기 = 지니 반지름(SIZE)의 몇 배
+    CAUGHT_MS: 1000,       // 잡힌 사진을 보여 주는 시간
     COLORS: {
       body: "#fffdf8",
       line: "#e3d3c0",
@@ -88,6 +93,11 @@ const CONFIG = {
     HOLD_SEC: 0.5,       // 이만큼 맞게 소리 내면 다음 글자로 (숫자↓ = 빨리 넘어감)
     NOTE_TIMEOUT_SEC: 4, // 한 글자에서 이만큼 못 맞추면 0점으로 넘어가요
     MIN_VOLUME: 0.012,   // 이보다 작은 소리는 무시 (시끄러운 곳이면 올리기)
+    // 지니 사진 반응 (assets/call_face0~2.png, call_tail.png)
+    SMILE_FULL_SCORE: 600, // 점수가 이만큼 쌓이면 가장 신남 (숫자↓ = 빨리 활짝 웃음)
+    SCORE_WEIGHT: 0.75,    // 기분에서 '쌓인 점수'가 차지하는 비율 (나머지는 지금 음이 얼마나 맞는지)
+    FACE_STEPS: [0.35, 0.7], // 기분이 이 값을 넘을 때마다 안 웃음 → 살짝 → 활짝
+    TAIL_PIVOT: [0.704, 0.324], // 꼬리 뿌리 위치 (사진 칸 가로·세로 비율). Figma '코드용 사진'에서 잰 값
     // 마이크가 없는 기기에서 화면을 위아래로 문질러 음 높이를 대신할 수 있게 할지
     ALLOW_TOUCH_FALLBACK: true,
     COLORS: {
@@ -123,6 +133,9 @@ const CONFIG = {
     STUN_SEC: { poop: 1.1, trash: 1.0, chicken: 1.6, bush: 0.8 }, // 부딪혔을 때 멈추는 시간 (치킨은 먹느라 오래)
     HIT_FORGIVE: 0.72,    // 부딪힘 판정 크기 (숫자↓ = 살짝 스쳐도 안 부딪힘 = 쉬움)
     DOG_SCALE: 0.78,      // 지니 크기 (Figma = 1)
+    // 지니 사진 (assets/walk_jini.png, 위에서 본 산책 뒷모습 + 목줄). 없으면 그림으로 그려요
+    PHOTO_HEIGHT: 280,    // 사진 높이 (지니 크기 1 기준 px). 숫자↑ = 사진이 커짐 (부딪힘 판정은 그대로)
+    PHOTO_ANCHOR: [0.5, 0.027], // 사진에서 머리 꼭대기 위치 (가로·세로 비율) → 그림 지니 머리 꼭대기에 맞춰요
 
     // 카메라가 없는 기기에서 화면을 좌우로 밀어 조종할 수 있게 할지
     ALLOW_TOUCH_FALLBACK: true,

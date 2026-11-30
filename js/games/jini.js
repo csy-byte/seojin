@@ -6,6 +6,10 @@
    3) 잡을수록 지니가 빨라져요
    점수 = 잡은 횟수
 
+   지니 사진: assets/jini_run0~4.png 를 차례로 넘겨서 달리는 것처럼 보여요.
+   가는 방향에 따라 좌우로 뒤집고, 잡히면 jini_caught0~1.png 중 하나로 바뀌어요.
+   (사진이 없으면 assets/jini.png 한 장 → 그것도 없으면 그림으로 대신)
+
    카메라가 없거나 거부되면 → 지니를 손가락으로 눌러서 잡기 (대체 조작)
    ========================================================= */
 
@@ -25,6 +29,9 @@ const JiniGame = {
     let mode = null;          // "camera" | "touch"
     let hint = null;
     let jiniImg = null;
+    const runImgs = [];       // 달리기 사진들 (순서대로)
+    const caughtImgs = [];    // 잡힌 사진들
+    let runAnim = 0;          // 달리기 사진 넘기기용 시간 (ms)
     let catchAt = () => {};   // 아래 스케치 안에서 채워져요
 
     // 손 상태
@@ -34,7 +41,7 @@ const JiniGame = {
     let lastCloseAt = 0;
 
     // 지니
-    const J = { x: 0, y: 0, vx: 1, vy: 0, face: 1, state: "run", stateAt: 0, nextTurn: 0, dashUntil: 0, pauseUntil: 0 };
+    const J = { x: 0, y: 0, vx: 1, vy: 0, face: 1, state: "run", stateAt: 0, nextTurn: 0, dashUntil: 0, pauseUntil: 0, caughtPic: 0 };
     const fx = [];            // 잡았다! / 놓쳤다 효과
 
     function setHint(t) {
@@ -63,6 +70,9 @@ const JiniGame = {
         u = p.width / 412;
         // 지니 사진: assets/jini.png (배경 투명 PNG 추천, 없으면 그림으로 대신)
         p.loadImage("assets/jini.png", (img) => { jiniImg = img; }, () => { jiniImg = null; });
+        // 달리기 0~4, 잡힘 0~1 (Figma '코드용 사진'에서 내보낸 것)
+        for (let i = 0; i < 5; i++) p.loadImage(`assets/jini_run${i}.png`, (img) => { runImgs[i] = img; }, () => {});
+        for (let i = 0; i < 2; i++) p.loadImage(`assets/jini_caught${i}.png`, (img) => { caughtImgs[i] = img; }, () => {});
         respawn(true);
       };
 
@@ -113,12 +123,15 @@ const JiniGame = {
       function moveJini(dt) {
         const now = p.millis();
         if (J.state === "caught") {
-          if (now - J.stateAt > 750) respawn(false);
+          if (now - J.stateAt > (C.CAUGHT_MS || 750)) respawn(false);
           return;
         }
         if (now > J.nextTurn) turn();
         if (now < J.pauseUntil) return;
-        const s = speed() * (now < J.dashUntil ? 2.1 : 1) * dt;
+        const dash = now < J.dashUntil ? 2.1 : 1;
+        // 다리 움직임: 빨리 달릴수록 사진도 빨리 넘겨요
+        runAnim += dt * 16.67 * dash * Math.min(1.8, speed() / (C.SPEED * u));
+        const s = speed() * dash * dt;
         J.x += J.vx * s;
         J.y += J.vy * s;
         // 벽에 닿으면 튕기기
@@ -133,7 +146,8 @@ const JiniGame = {
       // 깡충깡충 높이 (멈칫할 땐 안 뜀)
       function hopY() {
         if (J.state !== "run" || p.millis() < J.pauseUntil) return 0;
-        return -Math.abs(Math.sin(p.millis() * 0.013)) * R() * 0.35;
+        const k = havePhotos() ? 0.12 : 0.35; // 사진은 이미 뛰는 모습이라 조금만
+        return -Math.abs(Math.sin(p.millis() * 0.013)) * R() * k;
       }
 
       // ---------- 포획 판정 ----------
@@ -144,6 +158,7 @@ const JiniGame = {
         if (J.state === "run" && d < R() * C.CATCH_RADIUS) {
           J.state = "caught";
           J.stateAt = now;
+          J.caughtPic = Math.floor(Math.random() * Math.max(1, caughtImgs.filter(Boolean).length));
           score++;
           if (opts.onScore) opts.onScore(score);
           fx.push({ type: "catch", x: J.x, y: J.y, t0: now });
@@ -334,10 +349,50 @@ const JiniGame = {
         if (!caught) { p.fill("#ff8a9a"); p.ellipse(r * 0.7, -r * 0.08, r * 0.16, r * 0.22); } // 혀
       }
 
+      const havePhotos = () => runImgs.length === 5 && runImgs.every(Boolean);
+
+      // 사진 지니: 달릴 땐 run 사진을 차례로, 잡히면 caught 사진
+      function drawPhotoJini(r, now, caught) {
+        p.imageMode(p.CENTER);
+        const k = (r * C.PHOTO_SIZE) / 600; // 달리기 사진은 가로 약 600px → 모두 같은 비율로 줄여서 크기가 일정
+        const caughtList = caughtImgs.filter(Boolean);
+        if (caught && caughtList.length) {
+          // 잡힌 사진: 퐁 하고 커졌다가 마지막에 스르르 사라짐
+          const img = caughtList[J.caughtPic % caughtList.length];
+          const t = Math.min(1, (now - J.stateAt) / (C.CAUGHT_MS || 750));
+          const pop = t < 0.15 ? 0.7 + (t / 0.15) * 0.4 : 1.1 - Math.min(0.1, (t - 0.15) * 0.8);
+          const h = r * 2.8 * pop, w = h * (img.width / img.height);
+          p.push();
+          p.translate(J.x, J.y);
+          p.drawingContext.globalAlpha = t > 0.8 ? (1 - t) / 0.2 : 1;
+          p.image(img, 0, 0, w, h);
+          p.drawingContext.globalAlpha = 1;
+          p.pop();
+          return;
+        }
+        // 멈칫할 땐 첫 장에 멈춰 있기
+        const paused = now < J.pauseUntil || !running;
+        const n = runImgs.length;
+        const img = runImgs[paused ? 0 : Math.floor(runAnim / C.RUN_FRAME_MS) % n];
+        p.push();
+        p.translate(J.x, J.y + hopY());
+        // 사진 속 지니가 왼쪽을 보고 있으면, 오른쪽으로 갈 때(face = 1) 뒤집기
+        p.scale(C.PHOTO_FACES_LEFT ? -J.face : J.face, 1);
+        p.image(img, 0, 0, img.width * k, img.height * k);
+        p.pop();
+      }
+
       function drawJini() {
         const now = p.millis();
         const r = R();
         const caught = J.state === "caught";
+        if (havePhotos()) {
+          // 그림자
+          p.noStroke(); p.fill(53, 5, 5, 35);
+          p.ellipse(J.x, J.y + r * 1.05, r * 1.9, r * 0.35);
+          drawPhotoJini(r, now, caught);
+          return;
+        }
         // 그림자
         p.noStroke(); p.fill(53, 5, 5, 35);
         p.ellipse(J.x, J.y + r * 0.95, r * 1.7, r * 0.35);

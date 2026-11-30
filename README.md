@@ -127,7 +127,9 @@ registry.js의 `unit`(개/번), `countdownSub`, `judging`, `tieText` 같은 글�
 - **원리:** ml5 `bodyPose`(MoveNet)가 손목·어깨 위치를 알려 줌. 손목 사이 거리를 **어깨너비의 몇 배**로 비교해서
   카메라와 가깝든 멀든 똑같이 '벌림/모음'을 판단해요. 두 손이 만난 지점에 지니가 있으면 성공.
   (티처블 머신 분류 모델은 '모았다'는 알아도 '어디서'는 몰라서 이 게임엔 안 맞아요.)
-- **지니 사진:** `assets/jini.png`(배경 투명 PNG 추천)를 넣으면 그림 대신 사진이 뛰어다녀요.
+- **지니 사진:** `assets/jini_run0~4.png`(달리기 5장)을 차례로 넘겨서 달리는 것처럼 보여요. 가는 방향에 따라 좌우로 뒤집고,
+  잡히면 `jini_caught0~1.png` 중 한 장으로 바뀌어요. 사진이 없으면 `assets/jini.png` 한 장 → 그것도 없으면 그림으로 대신.
+  (config.js `JINI`: `RUN_FRAME_MS` 다리 빠르기, `PHOTO_SIZE` 크기, `CAUGHT_MS` 잡힌 사진 보이는 시간, `PHOTO_FACES_LEFT` 사진 방향)
 - **난이도 조절 (config.js `JINI`):** `CATCH_RADIUS`(↑ 쉬움), `OPEN_RATIO`(↓ 덜 벌려도 됨), `CLOSE_RATIO`(↑ 덜 붙여도 됨),
   `SPEED` · `SPEED_UP` · `MAX_SPEED`
 - **카메라 권한:** '준비 완료'를 누를 때 물어봐요. https(GitHub Pages)나 Live Server(localhost)에서만 켜져요.
@@ -141,8 +143,10 @@ registry.js의 `unit`(개/번), `countdownSub`, `judging`, `tieText` 같은 글�
   선을 **초록 칸(딱 맞음)**에 맞추고, **노란 칸** 안에 0.5초 머물면 다음 글자로. 한 소절 끝나면 처음부터 다시.
 - **점수:** 글자마다 10~100점. 머무는 동안 초록 칸에 가까웠을수록 높아요. 4초 안에 못 맞추면 0점으로 넘어가요.
   → 빨리 + 정확하게 맞출수록 총점이 커져요.
-- **지니 반응:** 지금 음이 정확할수록 꼬리가 빨리·크게 흔들리고, 혀가 길어지고, 볼이 빨개지고, 눈이 ^ ^ 로 바뀌어요.
-  조용하면 꼬리가 느려지고 머리 위에 "?"가 떠요.
+- **지니 반응 (사진):** 점수가 쌓일수록 꼬리(`call_tail.png`)가 빨리·크게 흔들리고, 얼굴이 안 웃음 → 살짝 → 활짝
+  (`call_face0` → `1` → `2`)으로 바뀌어요. 지금 음을 잘 맞추면 그 순간 조금 더 신나요. 조용하면 "?"가 떠요.
+  (config.js `CALL`: `SMILE_FULL_SCORE` 몇 점에 가장 신나는지, `FACE_STEPS` 얼굴 바뀌는 기준, `TAIL_PIVOT` 꼬리 뿌리 위치)
+  사진이 없으면 예전처럼 그림 지니로 그려요.
 - **옥타브는 상관없어요.** 높은 '솔'이든 낮은 '솔'이든 같은 '솔'로 쳐요 → 목소리 높낮이가 달라도 공평.
 - **원리:** 마이크 소리 파형을 'YIN' 방법으로 분석해 1초에 몇 번 떨리는지(Hz)를 구하고 → 음 이름(MIDI 번호)으로 바꿔
   목표음과 몇 센트(100센트 = 반음) 차이인지 비교해요. ml5 최신판에는 음 높이 모델이 빠져서 직접 계산해요.
@@ -150,6 +154,13 @@ registry.js의 `unit`(개/번), `countdownSub`, `judging`, `tieText` 같은 글�
   `HOLD_SEC`, `NOTE_TIMEOUT_SEC`, `MIN_VOLUME`(시끄러운 곳이면 ↑)
 - **마이크 권한:** '준비 완료'를 누를 때 물어봐요. 거부·마이크 없음 → 화면을 위아래로 문질러 음 높이 대신 (`ALLOW_TOUCH_FALLBACK`)
 - 조용한 곳에서, 폰 마이크(아래쪽)에 너무 가깝지 않게 불러야 잘 인식돼요. 결투 화면에서 나가면 마이크가 꺼져요.
+
+## 7-2-1. 지니 사진 넣는 법 (Figma → assets)
+
+Figma `리디자인 ㄹㅇ 최종` 페이지 맨 아래 **'코드용 사진 → assets 폴더'** 흰 상자 →
+상자 클릭 → `Enter`(안의 사진 12장 전부 선택) → 오른쪽 아래 **Export 12 layers** → 이 프로젝트의 `assets/` 폴더에 저장.
+레이어 이름이 곧 파일 이름이에요 (`call_face0.png` … `jini_caught1.png`, `walk_jini.png`). 이름을 바꾸면 코드가 못 찾아요.
+웃음 3장 + 꼬리는 같은 크기 칸에 위치가 맞춰져 있어서, 사진을 바꿀 땐 칸 안에서 위치를 맞춰 주세요.
 
 ## 7-3. 서진이 산책시키기 (카메라 · 몸 기울이기)
 
@@ -163,6 +174,7 @@ registry.js의 `unit`(개/번), `countdownSub`, `judging`, `tieText` 같은 글�
   엉덩이가 안 보이면 '양 어깨를 잇는 선'이 몇 도 기울었는지를 재요. 화면이 거울이라 내가 기운 쪽 = 화면에서도 그쪽.
 - **난이도 (config.js `WALK`):** `MAX_LEAN_DEG`(↓ 조금만 기울여도 끝까지), `DEADZONE_DEG`, `FOLLOW`(↑ 반응 빠름),
   `START_SPEED` · `SPEED_UP` · `MAX_SPEED`, `GAP_M`(장애물 간격), `HIT_FORGIVE`(↓ 쉬움), `STUN_SEC`, `WEIGHTS`(장애물 비율)
+- **지니 사진:** `assets/walk_jini.png`(위에서 본 뒷모습 + 목줄). 걸을 땐 통통 튀며 살랑, 가는 쪽으로 기울어요. 크기는 config.js `WALK.PHOTO_HEIGHT`. 없으면 그림 지니.
 - **카메라 없음/거부:** 화면을 좌우로 밀어서 조종 (PC에서는 ← → 키도 돼요) — `ALLOW_TOUCH_FALLBACK`
 - 왼쪽 아래 작은 글씨(인식: webgl · 몸통 5°)는 확인용이에요. 잘 되면 `SHOW_SKELETON: false`로 꺼도 돼요.
 
