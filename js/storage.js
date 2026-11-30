@@ -1,11 +1,12 @@
 /* =========================================================
-   storage.js — 돌봄 기록 (두 폰이 같이 보는 공유 기록)
+   storage.js — 돌봄 기록 (가족 폰들이 같이 보는 공유 기록)
    ---------------------------------------------------------
-   ■ 핵심 아이디어: "각자 자기 공책에만 쓰고, 읽을 땐 두 공책을 합쳐 본다"
-     p5.party 서버에 공책(공유 데이터)이 2권 있어요.
-       care_seoyoung : 서영 폰만 씀
-       care_seoin    : 서인 폰만 씀
-     두 폰이 같은 공책에 '동시에' 쓰면 서버가 한쪽을 버려요 (실제로 테스트해 보니 생김).
+   ■ 핵심 아이디어: "각자 자기 공책에만 쓰고, 읽을 땐 공책을 전부 합쳐 본다"
+     p5.party 서버에 공책(공유 데이터)이 사람 수만큼 있어요.
+       care_seoyoung : 큰누나 폰만 씀
+       care_seoin    : 작은누나 폰만 씀
+       care_mom / care_dad : 엄마 / 아빠 폰만 씀
+     여러 폰이 같은 공책에 '동시에' 쓰면 서버가 한쪽을 버려요 (실제로 테스트해 보니 생김).
      그래서 공책을 나눠서, 한 공책엔 한 폰만 쓰게 했어요 → 부딪힐 일이 없어요.
 
    ■ 공책 안의 칸 (전부 '이름표 붙은 칸' = 객체)
@@ -17,18 +18,19 @@
 
    ■ 합치는 규칙
      같은 칸이 두 공책에 다 있으면 → ts(시각)가 더 늦은 쪽이 이겨요.
-     예) 서영이 아침밥 체크(서영 공책) → 서인이 그걸 취소(서인 공책에 null, 더 늦은 시각)
+     예) 큰누나가 아침밥 체크(큰누나 공책) → 엄마가 그걸 취소(엄마 공책에 null, 더 늦은 시각)
          → 합치면 '취소됨'.
 
    ■ 이 폰의 localStorage에도 두 공책 복사본을 저장해요
      - 서버 연결 전/실패해도 앱이 열리고 체크할 수 있어요 (연결되면 그때 보내져요)
+     - 이 폰 공책만이 아니라 다른 사람 공책 복사본도 같이 저장해요
      - 데모 서버가 재시작돼서 방이 비어도 복사본으로 다시 채워요
    ========================================================= */
 
 const Store = (() => {
   const KEY = "seojin_care_v3";
   const OLD_KEY = "seojin_care_v1";      // 예전(공유 전) 저장 데이터 → 자동으로 옮겨요
-  const ROLES = ["seoyoung", "seoin"];
+  const ROLES = Object.keys(CONFIG.PLAYERS);   // 사람 순서 = config.js PLAYERS 순서
   const SECTIONS = ["tasks", "log", "assignments", "applied"];
   const DAY = 24 * 60 * 60 * 1000;
 
@@ -56,6 +58,19 @@ const Store = (() => {
     const d = new Date(ms);
     return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
+  // "2026-11-30" → 그날 0시 Date
+  function keyToDate(key) {
+    const [y, m, d] = key.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
+  // "2026-11-30" + 3 → "2026-12-03"
+  function addDays(key, n) {
+    const d = keyToDate(key);
+    d.setDate(d.getDate() + n);
+    return dateKey(d);
+  }
+  // 두 날짜(글자) 사이 며칠
+  const gap = (a, b) => daysBetween(keyToDate(a), keyToDate(b));
 
   // ---- 내 역할 (= 내가 쓸 공책) ----
   function myRole() {
@@ -77,7 +92,8 @@ const Store = (() => {
       }
     } catch (e) { /* 깨졌으면 새로 */ }
 
-    const d = { v: 3, books: { seoyoung: emptyBook(), seoin: emptyBook() } };
+    const d = { v: 3, books: {} };
+    for (const r of ROLES) d.books[r] = emptyBook();
     // 예전 데이터(공유 전)가 있으면 이 폰 주인의 공책으로 옮겨요
     try {
       const old = JSON.parse(localStorage.getItem(OLD_KEY));
@@ -94,8 +110,8 @@ const Store = (() => {
     return d;
   }
 
-  let local = load();      // { v, books: { seoyoung: 공책, seoin: 공책 } }
-  let records = null;      // 방에 연결되면 { seoyoung: 공유객체, seoin: 공유객체 }
+  let local = load();      // { v, books: { seoyoung: 공책, seoin: 공책, mom: …, dad: … } }
+  let records = null;      // 방에 연결되면 { seoyoung: 공유객체, … }
   let data = null;         // 두 공책을 합친 결과 (화면은 이것만 봐요)
   let taskList = [];       // 순서대로, 삭제된 것 빼고
   let logList = [];        // 시간 순서대로, 취소된 것 빼고
@@ -128,8 +144,10 @@ const Store = (() => {
     }
     data = merged;
     data.stamp = stamp;
+    // 예전 종류 이름 정리: 주기 / 필요할 때 → 며칠전(since)
     taskList = Object.values(data.tasks)
       .filter((t) => t && !t.removed)
+      .map((t) => (t.type === "periodic" || t.type === "asneeded" ? { ...t, type: "since" } : t))
       .sort((a, b) => (a.order || 0) - (b.order || 0));
     logList = Object.entries(data.log)
       .filter(([, r]) => r)
@@ -224,9 +242,10 @@ const Store = (() => {
   //  조회
   // ======================================================
   function tasks() { return taskList; }
-  function task(id) { return taskList.find((t) => t.id === id); }
+  function task(id) { return taskList.find((t) => t.id === id) || (data.tasks[id] ? { ...data.tasks[id] } : null); }
+  const byType = (type) => taskList.filter((t) => t.type === type);
 
-  // 이 일의 마지막 완료 기록
+  // 이 일의 마지막 완료 기록 (오늘까지)
   function lastDone(taskId) {
     for (let i = logList.length - 1; i >= 0; i--) {
       if (logList[i].taskId === taskId) return logList[i];
@@ -234,108 +253,146 @@ const Store = (() => {
     return null;
   }
 
-  // 지금 '완료' 상태인지
-  // - 매일 하는 일: 오늘 했으면 완료
-  // - 주기 관리: 마지막으로 한 날부터 주기(everyDays)가 아직 안 지났으면 완료
-  function isDone(t, now = Date.now()) {
-    const last = lastDone(t.id);
-    if (!last) return false;
-    if (t.type === "daily") return last.dateKey === dateKey(new Date(now));
-    return daysBetween(last.at, now) < (t.everyDays || 7);
+  // 그날(key) 이 일을 한 기록 (없으면 null)
+  function recordOn(taskId, key) {
+    for (let i = logList.length - 1; i >= 0; i--) {
+      const r = logList[i];
+      if (r.taskId === taskId && r.dateKey === key) return r;
+    }
+    return null;
   }
 
-  // 카드 아래 작은 글씨
-  function subText(t, now = Date.now()) {
-    const last = lastDone(t.id);
-    const who = (k) => CONFIG.PLAYERS[k]?.name || "";
-    if (isDone(t, now)) {
-      if (t.type === "daily") return `오늘 ${timeText(last.at)} · ${who(last.by)}`;
-      const left = (t.everyDays || 7) - daysBetween(last.at, now);
-      return `${who(last.by)} · ${left}일 뒤 다시`;
-    }
-    const parts = [];
-    if (t.type === "daily") {
-      parts.push("매일");
-      if (t.time) parts.push(t.time);
-    } else if (last) {
-      const ago = daysBetween(last.at, now);
-      parts.push(ago === 0 ? "오늘" : `${ago}일 전`);
-      const over = ago - (t.everyDays || 7);
-      if (over >= 0) parts.push(over === 0 ? "오늘 할 차례" : `${over}일 지남`);
-    } else {
-      parts.push(`${t.everyDays || 7}일마다 · 기록 없음`);
-    }
-    const a = assignment(t.id, now);
-    if (a) parts.push(`${who(a.by)} 담당`);
-    return parts.join("  ");
+  // 마지막으로 한 지 며칠 됐는지 (기록 없으면 null)
+  function daysSince(taskId, todayKey = dateKey()) {
+    let last = null;
+    for (const r of logList) if (r.taskId === taskId && r.dateKey <= todayKey && (!last || r.dateKey > last)) last = r.dateKey;
+    return last ? gap(last, todayKey) : null;
   }
 
-  // 최근 3번 누가 했는지 (발바닥 3개)
-  function history(taskId, n = 3) {
-    return logList.filter((r) => r.taskId === taskId).slice(-n).map((r) => r.by);
+  // ---- 메인 화면용 ----
+  // 매일 목록: 매일 할 일 + 오늘이거나 지난 '한 번만' 일(아직 안 한 것)
+  // 반환: [{ task, record, late }]  record = 오늘 한 기록, late = 한 번만 일이 며칠 밀렸는지
+  function dailyItems(todayKey = dateKey()) {
+    const items = byType("daily").map((t) => ({ task: t, record: recordOn(t.id, todayKey) }));
+    for (const t of byType("once")) {
+      const done = lastDone(t.id);
+      if (done && done.dateKey !== todayKey) continue;          // 이미 다른 날 끝냄
+      if (!t.onKey || t.onKey > todayKey) continue;              // 아직 안 온 날
+      items.push({ task: t, record: done, late: done ? 0 : gap(t.onKey, todayKey) });
+    }
+    return items;
+  }
+  function sinceTasks() { return byType("since"); }
+  // 다가오는 '한 번만' 일 (가장 가까운 것부터)
+  function upcomingOnce(todayKey = dateKey()) {
+    return byType("once")
+      .filter((t) => t.onKey && t.onKey > todayKey && !lastDone(t.id))
+      .sort((a, b) => (a.onKey < b.onKey ? -1 : 1))
+      .map((t) => ({ task: t, days: gap(todayKey, t.onKey) }));
   }
 
   // 결투로 정해진 담당자 (아직 유효한 것만)
-  // - 매일 하는 일: 정해진 그 날까지만
-  // - 주기 관리: 완료할 때까지
-  function assignment(taskId, now = Date.now()) {
+  // - 매일 할 일: 정해진 그 날에만
+  // - 며칠전 / 한 번만: 누가 할 때까지
+  function assignment(taskId, todayKey = dateKey()) {
     const a = data.assignments[taskId];
     if (!a) return null;
     const t = task(taskId);
     if (!t) return null;
-    if (t.type === "daily" && a.dateKey !== dateKey(new Date(now))) return null;
+    if (t.type === "daily") return a.dateKey === todayKey ? a : null;
     return a;
   }
 
-  // 최근 7일 동안 각자 몇 번 했는지
-  function weekCounts(now = Date.now()) {
-    const counts = { seoyoung: 0, seoin: 0 };
-    for (const r of logList) {
-      if (daysBetween(r.at, now) < 7 && counts[r.by] !== undefined) counts[r.by]++;
-    }
-    return counts;
+  // 최근 7일(오늘 포함) 사람별 횟수
+  function weekCounts(todayKey = dateKey()) {
+    return countsBetween(addDays(todayKey, -6), todayKey).byPerson;
   }
 
-  // 어떤 날짜에 매일 할 일을 얼마나 끝냈는지 (0~1)
-  function dayProgress(d) {
-    const key = dateKey(d);
-    const daily = taskList.filter((t) => t.type === "daily");
+  // ---- 기록 화면용 ----
+  // 그날 기록 전부 (시간 순)
+  function logsOn(key) { return logList.filter((r) => r.dateKey === key); }
+  // 한 가지 일의 기록 (최근 것부터) + 앞 기록과 며칠 차이인지
+  function logsOfTask(taskId) {
+    const list = logList.filter((r) => r.taskId === taskId)
+      .sort((a, b) => (a.dateKey === b.dateKey ? a.at - b.at : a.dateKey < b.dateKey ? -1 : 1));
+    return list.map((r, i) => ({ ...r, gapDays: i ? gap(list[i - 1].dateKey, r.dateKey) : null })).reverse();
+  }
+  // 보통 며칠마다 했는지 (기록 2개 이상일 때, 반올림)
+  function averageGap(taskId) {
+    const keys = [...new Set(logList.filter((r) => r.taskId === taskId).map((r) => r.dateKey))].sort();
+    if (keys.length < 2) return null;
+    return Math.round(gap(keys[0], keys[keys.length - 1]) / (keys.length - 1));
+  }
+  // 그날 매일 할 일을 얼마나 끝냈는지 (0~1). 그날 기록이 하나도 없으면 null
+  function dayProgress(key) {
+    const day = logsOn(key);
+    if (!day.length) return null;
+    const daily = byType("daily");
     if (!daily.length) return 0;
-    const done = daily.filter((t) => logList.some((r) => r.taskId === t.id && r.dateKey === key));
-    return done.length / daily.length;
+    return daily.filter((t) => day.some((r) => r.taskId === t.id)).length / daily.length;
+  }
+  // 기간(fromKey~toKey, 둘 다 포함) 동안 누가 몇 번 했는지
+  // → { byPerson: { 역할: n }, byTask: { 할일id: { 역할: n } } }
+  function countsBetween(fromKey, toKey) {
+    const byPerson = {}, byTask = {};
+    ROLES.forEach((r) => { byPerson[r] = 0; });
+    for (const r of logList) {
+      if (r.dateKey < fromKey || r.dateKey > toKey || byPerson[r.by] === undefined) continue;
+      byPerson[r.by]++;
+      if (!byTask[r.taskId]) { byTask[r.taskId] = {}; ROLES.forEach((k) => { byTask[r.taskId][k] = 0; }); }
+      byTask[r.taskId][r.by]++;
+    }
+    return { byPerson, byTask };
   }
 
   // ======================================================
-  //  변경 (전부 write()를 통해서 → 상대 폰에도 반영)
+  //  변경 (전부 write()를 통해서 → 다른 폰에도 반영)
   // ======================================================
-  function complete(taskId, by) {
-    const now = Date.now();
-    write("log", newId("e"), { taskId, by, at: now, dateKey: dateKey(new Date(now)) });
-    if (data.assignments[taskId]) write("assignments", taskId, null);
+  // key: 어느 날 한 걸로 기록할지 (기본 = 오늘)
+  // 지난 날을 깜빡하고 체크 안 했을 때 그날로 기록할 수 있어요 (시각은 지금 시각으로)
+  function complete(taskId, by, key = dateKey()) {
+    const now = new Date();
+    let at = now.getTime();
+    const later = key !== dateKey(now); // 지난 날을 나중에 체크한 기록
+    if (later) {
+      const d = keyToDate(key);
+      d.setHours(now.getHours(), now.getMinutes());
+      at = d.getTime();
+    }
+    write("log", newId("e"), { taskId, by, at, dateKey: key, later });
+    // 결투 담당은 '오늘' 했을 때 풀려요 (며칠전 일은 언제 하든 풀려요)
+    const t = task(taskId);
+    if (data.assignments[taskId] && (!later || (t && t.type !== "daily"))) write("assignments", taskId, null);
   }
 
-  // 완료 취소 (가장 최근 기록 1개를 null로) — 상대가 체크한 것도 취소할 수 있어요
-  function undo(taskId) {
-    const last = lastDone(taskId);
-    if (last) write("log", last.id, null);
+  // 기록 지우기 (완료 취소)
+  function undo(recordId) {
+    if (data.log[recordId]) write("log", recordId, null);
+  }
+
+  // 누가 했는지 바꾸기
+  function reassign(recordId, by) {
+    const r = data.log[recordId];
+    if (r && r.by !== by) write("log", recordId, { ...r, by });
   }
 
   // 결투 결과 반영 — 같은 결투(roundId)는 한 번만
-  // 두 폰이 둘 다 불러도 같은 내용이라 괜찮아요
+  // 여러 폰이 다 불러도 같은 내용이라 괜찮아요
   function applyDuelResult(roundId, taskId, loser) {
     const key = "r" + roundId;
-    if (!roundId || data.applied[key]) return false;
+    if (!roundId || !loser || data.applied[key]) return false;
     write("applied", key, true);
     if (task(taskId)) write("assignments", taskId, { by: loser, dateKey: dateKey(), roundId });
     return true;
   }
 
-  function addTask(title, type, everyDays) {
+  // type: "daily" / "since" / "once"   opt: { onKey: "2026-12-05" } (한 번만)
+  function addTask(title, type, opt = {}) {
     const id = newId("custom_");
     write("tasks", id, {
       id, title, type, time: "",
-      everyDays: type === "periodic" ? everyDays : null,
-      custom: true, order: Date.now(), removed: false,
+      onKey: type === "once" ? (opt.onKey || dateKey()) : null,
+      custom: true, order: Date.now(), removed: false, createdKey: dateKey(),
     });
     return id;
   }
@@ -349,8 +406,10 @@ const Store = (() => {
 
   return {
     ROLES, SECTIONS, emptyBook,
-    dateKey, tasks, task, isDone, subText, history, assignment, lastDone,
-    weekCounts, dayProgress, complete, undo, applyDuelResult, addTask, removeTask,
+    dateKey, keyToDate, addDays, gap, timeText,
+    tasks, task, lastDone, recordOn, daysSince, dailyItems, sinceTasks, upcomingOnce, assignment, weekCounts,
+    logsOn, logsOfTask, averageGap, dayProgress, countsBetween,
+    complete, undo, reassign, applyDuelResult, addTask, removeTask, myRole,
     attach, pull,
     onChange(fn) { listeners.add(fn); },
   };

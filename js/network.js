@@ -1,13 +1,18 @@
 /* =========================================================
-   network.js — p5.party로 두 폰을 연결해요
+   network.js — p5.party로 가족 폰들을 연결해요 (최대 4명)
    ---------------------------------------------------------
    ■ 공유 데이터 2종류
      1) game  (방 전체가 같이 보는 결투 상태)
         → '호스트' 한 명만 씁니다. 두 폰이 동시에 쓰면 한쪽 글이 사라지기 때문.
      2) me    (내 폰 전용 메모: 역할, 준비, 점수 …)
         → 각자 자기 것만 씁니다. 호스트가 이걸 읽고 판단해요.
-     3) care_seoyoung / care_seoin  (돌봄 기록: 완료 체크, 담당자, 할 일 목록)
-        → 각자 자기 이름 공책에만 쓰고, 화면엔 두 공책을 합쳐서 보여줘요 (storage.js 참고)
+     3) care_seoyoung / care_seoin / care_mom / care_dad  (돌봄 기록)
+        → 각자 자기 이름 공책에만 쓰고, 화면엔 공책을 전부 합쳐서 보여줘요 (storage.js 참고)
+
+   ■ 여러 명 결투
+     결투를 거는 사람이 같이 할 사람을 고르면(participants) 그 사람들 폰만 결투 화면으로 가요.
+     다들 자기 폰으로 동시에 게임 → 점수가 제일 낮은 사람(꼴찌)이 담당.
+     꼴찌가 여러 명이면 '동점' → 꼴찌끼리 한 판 더.
 
    ■ 호스트란?
      방에 있는 기기 중 p5.party가 정해 주는 '반장' 1명.
@@ -19,7 +24,7 @@
    ========================================================= */
 
 const Net = (() => {
-  const ROLES = ["seoyoung", "seoin"];
+  const ROLES = Object.keys(CONFIG.PLAYERS);   // config.js의 사람 순서
   const ACTIVE = ["roulette", "intro", "countdown", "play"];
   const LS_DEVICE = "seojin_device_id";
   const LS_ROOM = "seojin_room";
@@ -28,17 +33,18 @@ const Net = (() => {
 
   // 방이 비어 있을 때 처음 만들어지는 결투 상태
   const INIT_GAME = {
-    v: 1,              // 데이터 모양 버전 (옛날 코드가 돌고 있는 탭과 구분)
+    v: 2,              // 데이터 모양 버전 (옛날 코드가 돌고 있는 탭과 구분) — 2 = 여러 명 결투
     phase: "lobby",
     roundId: null,     // 판마다 새로 생기는 번호
     taskId: null,
     taskTitle: null,
     gameId: null,
     startedBy: null,
+    participants: [],  // 이번 결투에 참가하는 사람들 (역할 key)
     result: null,
     lastResult: null,  // 결과 뒤 로비로 돌아와도 늦게 들어온 폰이 결과를 받을 수 있게
     notice: null,      // { id, text, to } 모두/특정 사람에게 띄울 알림
-    lastReq: { seoyoung: null, seoin: null }, // 이미 처리한 시작 요청 번호
+    lastReq: {},       // { 역할: 이미 처리한 시작 요청 번호 }
   };
 
   const rid = () => Math.random().toString(36).slice(2, 10);
@@ -51,6 +57,8 @@ const Net = (() => {
     return n + ((c - 0xac00) % 28 ? "이" : "가");
   };
   const plain = (o) => JSON.parse(JSON.stringify(o)); // 공유 객체 → 일반 객체 복사
+  // 여러 이름 잇기: [큰누나, 엄마] → "큰누나, 엄마"
+  const names = (rs) => rs.map(name).join(", ");
 
   // 이 폰의 고유 번호 (새로고침해도 유지 → '나의 옛날 탭'을 알아볼 수 있어요)
   let deviceId = localStorage.getItem(LS_DEVICE);
@@ -187,7 +195,8 @@ const Net = (() => {
   // - 다른 폰 두 대가 같은 역할이면 → 기기 번호 순 (모든 폰이 똑같이 판단하도록)
   function players() {
     const now = Date.now();
-    const out = { seoyoung: null, seoin: null };
+    const out = {};
+    ROLES.forEach((r) => { out[r] = null; });
     if (!guests) return out;
     for (const role of ROLES) {
       const c = guests.filter((g) => validGuest(g) && g.role === role && isFresh(g, now));
@@ -199,7 +208,11 @@ const Net = (() => {
     return out;
   }
 
-  function otherRole(r) { return r === "seoyoung" ? "seoin" : "seoyoung"; }
+  // 지금 방에 있는 사람들 (역할 key 목록)
+  function onlineRoles() {
+    const P = players();
+    return ROLES.filter((r) => !!P[r]);
+  }
 
   // 역할이 다른 폰에서 이미 쓰이는지 (설정 화면용)
   function roleTakenByOther(role) {
@@ -214,15 +227,18 @@ const Net = (() => {
     const g = plain(game);
     setGame({ ...plain(INIT_GAME), lastReq: g.lastReq || plain(INIT_GAME.lastReq), lastResult: g.lastResult || null, ...extra });
   }
+  function partsOf(g) { return Array.isArray(g.participants) ? g.participants.filter((r) => ROLES.includes(r)) : []; }
   function scoreOf(p, round) { return p && p.scoreRound === round ? Math.max(0, Math.floor(p.score || 0)) : 0; }
 
   function hostTick() {
     if (status !== "online" || !game || !p5party.isHost()) { hostMem.key = null; return; }
-    if (game.v !== 1) { setGame(plain(INIT_GAME)); return; } // 옛날 데이터 정리
+    if (game.v !== 2) { setGame(plain(INIT_GAME)); return; } // 옛날 데이터 정리
 
     const now = Date.now();
     const P = players();
-    const both = !!(P.seoyoung && P.seoin);
+    const parts = partsOf(game);
+    const missing = parts.filter((r) => !P[r]);
+    const all = parts.length >= 2 && missing.length === 0;   // 참가자가 전부 방에 있나
     const round = game.roundId;
 
     // 단계가 바뀌면 시간 재기 다시 시작
@@ -231,16 +247,15 @@ const Net = (() => {
     const elapsed = now - hostMem.since;
 
     if (ACTIVE.includes(game.phase)) {
-      // 누가 취소 버튼을 눌렀나
-      for (const r of ROLES) {
+      // 참가자 중 누가 취소 버튼을 눌렀나
+      for (const r of parts) {
         if (P[r] && P[r].cancel === round) return backToLobby({ notice: notice(`${iga(r)} 결투를 취소했어요`) });
       }
-      // 한 명이 사라졌나 → 잠깐 기다려 주고(새로고침일 수 있으니) 그래도 없으면 취소
-      if (!both) {
+      // 참가자가 사라졌나 → 잠깐 기다려 주고(새로고침일 수 있으니) 그래도 없으면 취소
+      if (!all) {
         if (hostMem.absentSince === null) hostMem.absentSince = now;
         if (now - hostMem.absentSince > CONFIG.DISCONNECT_GRACE_MS) {
-          const gone = !P.seoyoung ? "seoyoung" : "seoin";
-          return backToLobby({ notice: notice(`${name(gone)} 연결이 끊겨서 결투가 취소됐어요`) });
+          return backToLobby({ notice: notice(`${names(missing)} 연결이 끊겨서 결투가 취소됐어요`) });
         }
       } else {
         hostMem.absentSince = null;
@@ -254,8 +269,16 @@ const Net = (() => {
           const req = P[r] && P[r].request;
           if (!req || !req.id || (game.lastReq && req.id === game.lastReq[r])) continue;
           const lastReq = { ...plain(game.lastReq || {}), [r]: req.id };
-          if (!both) {
-            setGame({ ...plain(game), lastReq, notice: notice(`${iga(otherRole(r))} 아직 방에 없어요`, r) });
+          // 참가자 = 요청에 적힌 사람들 (중복·이상한 값 정리, 순서는 config 순서)
+          const want = Array.isArray(req.with) ? req.with : [];
+          const joined = ROLES.filter((k) => want.includes(k));
+          if (joined.length < 2) {
+            setGame({ ...plain(game), lastReq, notice: notice("같이 할 사람을 한 명 이상 골라 주세요", r) });
+            return;
+          }
+          const absent = joined.filter((k) => !P[k]);
+          if (absent.length) {
+            setGame({ ...plain(game), lastReq, notice: notice(`${names(absent)} 아직 방에 없어요`, r) });
             return;
           }
           const picked = pickRandomPlayableGame();
@@ -267,6 +290,7 @@ const Net = (() => {
             taskTitle: req.taskTitle,
             gameId: picked.id,
             startedBy: r,
+            participants: joined,
             lastReq,
             lastResult: game.lastResult ? plain(game.lastResult) : null,
           });
@@ -278,7 +302,7 @@ const Net = (() => {
         if (elapsed > CONFIG.ROULETTE_MS) setGame({ ...plain(game), phase: "intro" });
         break;
       case "intro":
-        if (both && P.seoyoung.ready === round && P.seoin.ready === round) {
+        if (all && parts.every((r) => P[r].ready === round)) {
           setGame({ ...plain(game), phase: "countdown" });
         }
         break;
@@ -286,22 +310,28 @@ const Net = (() => {
         if (elapsed > CONFIG.COUNTDOWN_MS) setGame({ ...plain(game), phase: "play" });
         break;
       case "play": {
-        const finished = both && P.seoyoung.finished === round && P.seoin.finished === round;
+        const finished = all && parts.every((r) => P[r].finished === round);
         const late = elapsed > CONFIG.PLAY_MS + CONFIG.JUDGE_GRACE_MS;
-        if (both && (finished || late)) {
-          const scores = { seoyoung: scoreOf(P.seoyoung, round), seoin: scoreOf(P.seoin, round) };
-          const tie = scores.seoyoung === scores.seoin;
-          const loser = tie ? null : (scores.seoyoung < scores.seoin ? "seoyoung" : "seoin");
+        if (all && (finished || late)) {
+          const scores = {};
+          parts.forEach((r) => { scores[r] = scoreOf(P[r], round); });
+          const low = Math.min(...parts.map((r) => scores[r]));
+          const lowest = parts.filter((r) => scores[r] === low);   // 꼴찌(들)
+          const tie = lowest.length > 1;
+          // 순위: 점수 높은 순 (같으면 config 순서)
+          const ranking = [...parts].sort((a, b) => scores[b] - scores[a]);
           const result = {
             roundId: round, taskId: game.taskId, taskTitle: game.taskTitle, gameId: game.gameId,
-            scores, tie, loser, winner: tie ? null : otherRole(loser),
+            participants: parts, scores, ranking, tie,
+            tied: tie ? lowest : [],          // 꼴찌 동점자 → 이 사람들끼리 한 판 더
+            loser: tie ? null : lowest[0],
           };
           setGame({ ...plain(game), phase: "result", result, lastResult: result });
         }
         break;
       }
       case "result": {
-        const acked = ROLES.every((r) => !P[r] || P[r].ack === round);
+        const acked = parts.every((r) => !P[r] || P[r].ack === round);
         if (acked || elapsed > 120000) backToLobby();
         break;
       }
@@ -330,19 +360,27 @@ const Net = (() => {
     return true;
   }
 
-  function partnerOnline() {
-    const r = myRole();
-    return !!r && !!players()[otherRole(r)];
+  // 결투를 걸 수 있는 상태인지 (안 되면 이유 글자, 되면 null)
+  function duelBlocked() {
+    if (status !== "online") return "서버에 연결되어 있지 않아요";
+    if (!myRole()) return "먼저 '나는 누구?'를 골라 주세요";
+    if (roleConflict()) return `다른 폰이 ${name(myRole())} 자리를 쓰고 있어요`;
+    if (game.phase !== "lobby") return "이미 결투가 진행 중이에요";
+    if (onlineRoles().filter((r) => r !== myRole()).length === 0) return "방에 같이 할 사람이 없어요";
+    return null;
   }
 
   // 결투 시작 요청 → 결과: { ok, reason }
-  function requestDuel(taskId, taskTitle) {
-    if (status !== "online") return { ok: false, reason: "서버에 연결되어 있지 않아요" };
-    if (!myRole()) return { ok: false, reason: "먼저 '나는 누구?'를 골라 주세요" };
-    if (roleConflict()) return { ok: false, reason: `다른 폰이 ${name(myRole())} 자리를 쓰고 있어요` };
-    if (game.phase !== "lobby") return { ok: false, reason: "이미 결투가 진행 중이에요" };
-    if (!partnerOnline()) return { ok: false, reason: `${iga(otherRole(myRole()))} 아직 방에 없어요` };
-    me.request = { id: rid(), taskId, taskTitle };
+  // withRoles: 같이 할 사람들 (나는 자동으로 들어가요)
+  function requestDuel(taskId, taskTitle, withRoles) {
+    const why = duelBlocked();
+    if (why) return { ok: false, reason: why };
+    const joined = ROLES.filter((r) => r === myRole() || (withRoles || []).includes(r));
+    if (joined.length < 2) return { ok: false, reason: "같이 할 사람을 한 명 이상 골라 주세요" };
+    const P = players();
+    const absent = joined.filter((r) => !P[r]);
+    if (absent.length) return { ok: false, reason: `${names(absent)} 아직 방에 없어요` };
+    me.request = { id: rid(), taskId, taskTitle, with: joined };
     return { ok: true };
   }
 
@@ -397,7 +435,7 @@ const Net = (() => {
   }
 
   return {
-    ROLES, otherRole, iga,
+    ROLES, iga, names,
     get status() { return status; },
     get failReason() { return failReason; },
     get game() { return game; },
@@ -408,8 +446,8 @@ const Net = (() => {
     // 핑이 9초 넘게 안 돌아오면 연결이 불안정한 것
     get connectionOk() { return status === "online" && (Date.now() - onlineAt < 5000 || Date.now() - lastPong < 9000); },
     isHost: () => status === "online" && p5party.isHost(),
-    connect, players, myRole, roleConflict, roleTakenByOther, claimRole, partnerOnline,
-    requestDuel, enterRound, ready, reportScore, finish, ack, cancel, playStart, leaveRoom,
+    connect, players, onlineRoles, myRole, roleConflict, roleTakenByOther, claimRole,
+    duelBlocked, requestDuel, enterRound, ready, reportScore, finish, ack, cancel, playStart, leaveRoom,
     onChange(fn) { listeners.add(fn); },
   };
 })();

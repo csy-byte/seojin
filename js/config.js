@@ -4,12 +4,15 @@
    ========================================================= */
 
 const CONFIG = {
-  // ---------- 사람 ----------
-  // key(seoyoung / seoin)는 코드 안에서 쓰는 이름이라 바꾸지 마세요.
-  // name, color만 바꾸면 화면 전체에 반영돼요.
+  // ---------- 사람 (4명) ----------
+  // key(seoyoung / seoin / mom / dad)는 코드 안에서 쓰는 이름이라 바꾸지 마세요.
+  //   (예전 기록이 seoyoung / seoin 으로 저장돼 있어서 그대로 써요)
+  // name, color만 바꾸면 화면 전체에 반영돼요. 순서 = 화면에 나오는 순서.
   PLAYERS: {
-    seoyoung: { name: "서영", color: "#ffa269", light: "#ffc7a3", pale: "#ffe6d6" },
-    seoin:    { name: "서인", color: "#eb5555", light: "#f39997", pale: "#fbdada" },
+    seoyoung: { name: "큰누나",   color: "#ffa269" },
+    seoin:    { name: "작은누나", color: "#eb5555" },
+    mom:      { name: "엄마",     color: "#ffd462" },
+    dad:      { name: "아빠",     color: "#350505" },
   },
 
   // ---------- 멀티플레이 서버 ----------
@@ -141,16 +144,18 @@ const CONFIG = {
   },
 
   // ---------- 기본 돌봄 목록 ----------
-  // type: "daily"(매일) / "periodic"(주기)
-  // everyDays: 주기 관리일 때 며칠마다 해야 하는지 → '다음 예정일' 계산에 사용
-  // time: 화면에 같이 보여줄 시간 (없으면 "")
+  // type: "daily"(매일) / "since"(며칠전 — 며칠 전에 했는지만 보여 줘요)
+  //       앱에서 추가하면 "once"(한 번만 — 정한 날 하루)도 생겨요
+  // time: 매일 할 일 옆에 같이 보여줄 시간 (없으면 "")
   DEFAULT_TASKS: [
-    { id: "breakfast", title: "아침밥주기", type: "daily", time: "" },
-    { id: "dinner",    title: "저녁밥주기", type: "daily", time: "" },
-    { id: "walk",      title: "산책하기",   type: "daily", time: "" },
-    { id: "teeth",     title: "양치하기",   type: "daily", time: "23:00" },
-    { id: "bath",      title: "목욕시키기", type: "periodic", everyDays: 14 },
-    { id: "nails",     title: "발톱깎기",   type: "periodic", everyDays: 21 },
-    { id: "heartworm", title: "심장사상충약", type: "periodic", everyDays: 30 },
+    { id: "breakfast", title: "아침밥주기", type: "daily" },
+    { id: "dinner",    title: "저녁밥주기", type: "daily" },
+    { id: "medicine",  title: "약주기",     type: "daily" },
+    { id: "walk",      title: "산책하기",   type: "daily" },
+    { id: "grooming",  title: "위생미용",   type: "since" },
+    { id: "pad",       title: "배변판갈기", type: "since" },
+    { id: "nails",     title: "발톱깎기",   type: "since" },
+    { id: "hospital",  title: "병원가기",   type: "since" },
+    { id: "bath",      title: "목욕시키기", type: "since" },
   ],
 };
