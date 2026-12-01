@@ -161,8 +161,76 @@ const Store = (() => {
   //  서버(p5.party)와 주고받기
   // ======================================================
 
-  // network.js가 연결 직후 불러요
+  // ======================================================
+  //  Firebase Realtime Database (config.js에 FIREBASE가 있으면 기록은 여기로)
+  //  - 서버에 계속 저장돼요 (p5.party 데모 서버처럼 재시작으로 사라지지 않아요)
+  //  - 연결이 끊긴 동안 쓴 건 Firebase가 모아 뒀다가 다시 연결되면 알아서 보내요
+  //  - 공책 구조는 똑같아요: rooms/방코드/books/역할/칸/키 = { v, ts }
+  // ======================================================
+  const cloud = { on: false, ref: null, remote: null, connected: false };
+  const clean = (o) => JSON.parse(JSON.stringify(o)); // Firebase는 undefined를 못 받아요
+  const sectionEmpty = (book) => !book || SECTIONS.every((s) => !book[s] || Object.keys(book[s]).length === 0);
+
+  function startCloud(room) {
+    if (cloud.on) return true;
+    if (!CONFIG.FIREBASE || !CONFIG.FIREBASE.databaseURL || typeof firebase === "undefined") return false;
+    cloud.on = true;
+    if (!firebase.apps.length) firebase.initializeApp(CONFIG.FIREBASE);
+    const db = firebase.database();
+    cloud.ref = db.ref(`rooms/${room}/books`);
+    // 연결될 때마다 서버에 없는 내 기록을 다시 보내요 (끊겨 있던 동안 쓴 것 포함)
+    db.ref(".info/connected").on("value", (snap) => { cloud.connected = !!snap.val(); if (cloud.connected) cloudPush(); });
+    // 서버 기록이 바뀔 때마다 (다른 폰이 체크/취소) → 합쳐서 화면 갱신
+    cloud.ref.on("value", (snap) => { cloud.remote = snap.val() || {}; cloudPull(); });
+    return true;
+  }
+
+  // 서버 → 내 복사본 (더 새로운 칸만), 그다음 내 것 중 서버에 없는 것 올리기
+  function cloudPull() {
+    const before = new Set(logList.map((r) => r.id));
+    let changed = false;
+    for (const r of ROLES) {
+      const rb = cloud.remote[r];
+      if (!rb) continue;
+      const book = local.books[r];
+      for (const s of SECTIONS) {
+        for (const [k, e] of Object.entries(rb[s] || {})) {
+          if (!isEntry(e)) continue;
+          if (!isEntry(book[s][k]) || e.ts > book[s][k].ts) { book[s][k] = plain(e); changed = true; }
+        }
+      }
+    }
+    cloudPush();
+    if (!changed) return;
+    rebuild();
+    save();
+    const added = logList.filter((r) => !before.has(r.id));
+    listeners.forEach((fn) => fn(added));
+  }
+
+  // 내 공책: 서버에 없거나 더 오래된 칸만 올려요
+  // 다른 사람 공책: 서버에서 텅 비어 있을 때만 내 복사본으로 채워 줘요 (처음 옮길 때 / 혹시 지워졌을 때)
+  function cloudPush() {
+    if (!cloud.on || !cloud.remote) return; // 서버 기록을 한 번은 받은 뒤에
+    const role = myRole();
+    const up = {};
+    const mine = local.books[role], rmine = cloud.remote[role] || {};
+    for (const s of SECTIONS) {
+      for (const [k, e] of Object.entries(mine[s] || {})) {
+        const cur = rmine[s] && rmine[s][k];
+        if (!isEntry(cur) || cur.ts < e.ts) up[`${role}/${s}/${k}`] = clean(e);
+      }
+    }
+    for (const r of ROLES) {
+      if (r === role || !sectionEmpty(cloud.remote[r]) || sectionEmpty(local.books[r])) continue;
+      up[r] = clean(local.books[r]);
+    }
+    if (Object.keys(up).length) cloud.ref.update(up);
+  }
+
+  // network.js가 연결 직후 불러요 (p5.party로 기록을 주고받을 때만)
   function attach(recs) {
+    if (cloud.on) return;
     records = recs;
     sync(false);
     setInterval(() => sync(false), 3000); // 역할을 바꿨거나 보내다 끊긴 게 있으면 다시 보내기
@@ -242,6 +310,11 @@ const Store = (() => {
     local.books[role][section][key] = e;
     rebuild();
     save();
+    if (cloud.on) {
+      // 끊겨 있어도 Firebase가 모아 뒀다가 연결되면 보내요 (앱을 닫으면 다음에 열 때 cloudPush가 보내요)
+      cloud.ref.child(`${role}/${section}/${key}`).set(clean(e));
+      return;
+    }
     const rec = records && records[role];
     if (rec) {
       if (!rec[section] || typeof rec[section] !== "object") rec[section] = {};
@@ -447,7 +520,9 @@ const Store = (() => {
     tasks, task, lastDone, recordOn, recordsOn, since, daysSince, dailyItems, sinceTasks, upcomingOnce, assignment, weekCounts,
     logsOn, logsOfTask, averageGap, dayProgress, countsBetween,
     complete, undo, reassign, applyDuelResult, addTask, removeTask, myRole,
-    attach, pull,
+    attach, pull, startCloud,
+    cloudOn: () => cloud.on,
+    cloudConnected: () => cloud.on && cloud.connected,
     onChange(fn) { listeners.add(fn); },
   };
 })();

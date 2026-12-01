@@ -103,6 +103,8 @@ const Net = (() => {
 
   async function connect(room) {
     if (status === "connecting" || status === "online") return status === "online";
+    // 돌봄 기록은 Firebase로 (설정돼 있으면). p5.party 연결이 안 돼도 기록은 따로 주고받아요
+    Store.startCloud(room);
     if (typeof p5party === "undefined") {
       status = "failed"; failReason = "p5.party 라이브러리를 불러오지 못했어요 (인터넷 확인)";
       notify(); return false;
@@ -129,12 +131,15 @@ const Net = (() => {
       guests = p5party.loadGuestShareds();
 
       // 돌봄 기록 공유 — 사람마다 공책 1권씩 (자기 공책에만 써요. storage.js 설명 참고)
-      const books = {};
-      for (const r of ROLES) {
-        books[r] = await p5party.loadShared("care_" + r, Store.emptyBook());
-        p5party.watchShared(books[r], () => Store.pull()); // 상대가 체크하면 → 내 화면 갱신
+      // Firebase를 쓰면 기록은 거기서 주고받으니 p5.party에는 안 실어요
+      if (!Store.cloudOn()) {
+        const books = {};
+        for (const r of ROLES) {
+          books[r] = await p5party.loadShared("care_" + r, Store.emptyBook());
+          p5party.watchShared(books[r], () => Store.pull()); // 상대가 체크하면 → 내 화면 갱신
+        }
+        Store.attach(books);
       }
-      Store.attach(books);
     })();
 
     let timer;

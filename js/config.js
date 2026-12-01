@@ -15,6 +15,20 @@ const CONFIG = {
     dad:      { name: "아빠",     color: "#350505" },
   },
 
+  // ---------- 돌봄 기록 서버 (Firebase Realtime Database) ----------
+  // Firebase 콘솔 → 프로젝트 설정 → 내 앱(웹)의 firebaseConfig를 그대로 붙여 넣어요.
+  // 비워 두면(null) 예전처럼 p5.party 데모 서버로 기록을 주고받아요.
+  // 결투(미니게임)는 어느 쪽이든 p5.party로 해요.
+  FIREBASE: {
+    apiKey: "AIzaSyARM1lRUzTBbETt8wbSwwQrbi7dkqvPdvs",
+    authDomain: "seojin-care.firebaseapp.com",
+    databaseURL: "https://seojin-care-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "seojin-care",
+    storageBucket: "seojin-care.firebasestorage.app",
+    messagingSenderId: "953224427618",
+    appId: "1:953224427618:web:9643def0eb91ce602df93b",
+  },
+
   // ---------- 멀티플레이 서버 ----------
   // p5.party 공개 데모 서버 (프로토타입용 — 서버가 재시작되면 방 데이터는 사라져요)
   SERVER_URL: "wss://demoserver.p5party.org",
