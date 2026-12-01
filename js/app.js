@@ -1288,6 +1288,25 @@ const App = (() => {
   // ======================================================
   //  시작!
   // ======================================================
+  // ---------- 연결이 끊겼으면 자동으로 다시 연결 ----------
+  // 폰에서 앱을 뒤로 보냈다가(화면 끄기·다른 앱) 돌아오면 서버 연결이 끊겨 있을 때가 많아요.
+  // 끊긴 채로 두면: 내가 체크한 건 이 폰에만 남고, 다른 사람 체크도 안 들어와요.
+  // p5.party는 한 페이지에서 한 번만 연결할 수 있어서, 끊겼으면 페이지를 새로 불러 다시 연결해요.
+  // (이 폰에 저장된 기록은 다시 연결되는 순간 서버로 보내지고, 다른 사람 기록도 받아 와요)
+  function autoReconnect() {
+    if (screen === "duel") return;                       // 결투 중엔 건드리지 않기
+    if (document.hidden || navigator.onLine === false) return;
+    if (!Net.savedRoom || !Net.savedRole) return;        // 아직 방에 안 들어감
+    const dead = Net.status === "failed" || (Net.status === "online" && !Net.connectionOk);
+    if (!dead) return;
+    // 서버가 아예 안 될 때 새로고침만 계속하지 않게: 30초에 한 번까지만
+    let last = 0;
+    try { last = Number(sessionStorage.getItem("seojin_autoreload") || 0); } catch (e) { /* 무시 */ }
+    if (Date.now() - last < 30000) return;
+    try { sessionStorage.setItem("seojin_autoreload", String(Date.now())); } catch (e) { /* 무시 */ }
+    location.reload();
+  }
+
   function init() {
     // config.js의 사람별 색을 CSS에도 전달
     ROLES.forEach((r) => document.documentElement.style.setProperty("--p-" + r, colorOf(r)));
@@ -1335,7 +1354,18 @@ const App = (() => {
 
     // 날짜가 바뀌거나 '며칠 전' 숫자가 바뀌도록 1분마다 다시 그리기
     setInterval(() => { if (screen === "main") renderMain(); }, 60000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      refresh();
+      // 돌아온 직후엔 핑이 한 번 오갈 시간(약 4초)을 주고, 그래도 끊겨 있으면 다시 연결
+      setTimeout(autoReconnect, 4500);
+    });
+    // iPhone: 다른 화면에 갔다가 '뒤로'로 돌아오면 예전 페이지가 그대로 나오는데, 이때 연결은 이미 끊겨 있어요
+    window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+    // 와이파이/데이터가 다시 켜지면
+    window.addEventListener("online", () => setTimeout(autoReconnect, 3000));
+    // 화면을 보고 있는 동안에도 5초마다 확인
+    setInterval(autoReconnect, 5000);
 
     // 예전에 들어간 방이 있으면 바로 메인 → 뒤에서 연결
     // (서버가 안 돼도 돌봄 체크는 이 폰에서 계속 쓸 수 있어요)
