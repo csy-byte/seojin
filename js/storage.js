@@ -273,6 +273,28 @@ const Store = (() => {
     return null;
   }
 
+  // 그날(key) 이 일을 한 기록 전부 (시간 순) — 하루에 여러 번 하는 일용
+  function recordsOn(taskId, key) {
+    return logList.filter((r) => r.taskId === taskId && r.dateKey === key);
+  }
+
+  // 마지막으로 한 지 얼마나 됐는지 → { unit: "min" | "hour" | "day", n } (기록 없으면 null)
+  //   1시간 안 = 분, 24시간 안 = 시간, 그 이상 = 날짜 차이(일)
+  //   '나중에 체크'한 기록은 정확한 시각을 모르니 날짜로만
+  function since(taskId, now = Date.now()) {
+    const todayKey = dateKey(new Date(now));
+    let last = null;
+    for (const r of logList) {
+      if (r.taskId !== taskId || r.dateKey > todayKey) continue;
+      if (!last || r.dateKey > last.dateKey || (r.dateKey === last.dateKey && r.at > last.at)) last = r;
+    }
+    if (!last) return null;
+    const ms = Math.max(0, now - last.at);
+    if (!last.later && ms < 60 * 60 * 1000) return { unit: "min", n: Math.floor(ms / 60000), last };
+    if (!last.later && ms < DAY) return { unit: "hour", n: Math.floor(ms / 3600000), last };
+    return { unit: "day", n: Math.max(1, gap(last.dateKey, todayKey)), last };
+  }
+
   // 마지막으로 한 지 며칠 됐는지 (기록 없으면 null)
   function daysSince(taskId, todayKey = dateKey()) {
     let last = null;
@@ -284,7 +306,10 @@ const Store = (() => {
   // 매일 목록: 매일 할 일 + 오늘이거나 지난 '한 번만' 일(아직 안 한 것)
   // 반환: [{ task, record, late }]  record = 오늘 한 기록, late = 한 번만 일이 며칠 밀렸는지
   function dailyItems(todayKey = dateKey()) {
-    const items = byType("daily").map((t) => ({ task: t, record: recordOn(t.id, todayKey) }));
+    const items = byType("daily").map((t) => {
+      const records = recordsOn(t.id, todayKey);
+      return { task: t, records, record: records[records.length - 1] || null };
+    });
     for (const t of byType("once")) {
       const done = lastDone(t.id);
       if (done && done.dateKey !== todayKey) continue;          // 이미 다른 날 끝냄
@@ -403,6 +428,7 @@ const Store = (() => {
     write("tasks", id, {
       id, title, type, time: "",
       onKey: type === "once" ? (opt.onKey || dateKey()) : null,
+      multi: type === "daily" && !!opt.multi,
       custom: true, order: Date.now(), removed: false, createdKey: dateKey(),
     });
     return id;
@@ -418,7 +444,7 @@ const Store = (() => {
   return {
     ROLES, SECTIONS, emptyBook,
     dateKey, keyToDate, addDays, gap, timeText,
-    tasks, task, lastDone, recordOn, daysSince, dailyItems, sinceTasks, upcomingOnce, assignment, weekCounts,
+    tasks, task, lastDone, recordOn, recordsOn, since, daysSince, dailyItems, sinceTasks, upcomingOnce, assignment, weekCounts,
     logsOn, logsOfTask, averageGap, dayProgress, countsBetween,
     complete, undo, reassign, applyDuelResult, addTask, removeTask, myRole,
     attach, pull,

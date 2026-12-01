@@ -234,7 +234,8 @@ const App = (() => {
       const a = !r && Store.assignment(t.id);
       const paw = r ? pawSVG(colorOf(r.by)) : pawSVG(a ? colorOf(a.by) : "#bb9999", true);
       let sub = "";
-      if (r) sub = Store.timeText(r.at);
+      if (r && t.multi) sub = timesText(it.records);   // 여러 번: 8:10 · 13:20 · 19:05
+      else if (r) sub = Store.timeText(r.at);
       else if (t.type === "once") sub = it.late ? `${it.late}일 지남` : "오늘";
       else if (t.time) sub = t.time;
       return `<button class="task-row ${a ? "assigned" : ""}" data-task="${t.id}" type="button">
@@ -243,14 +244,28 @@ const App = (() => {
     }).join("");
   }
 
-  // 며칠전: 숫자 하나만 크게
+  // 하루에 여러 번 한 시각들 (많으면 최근 3개 + 나머지 개수)
+  function timesText(records) {
+    const times = records.map((r) => (r.later ? "나중에" : Store.timeText(r.at)));
+    return times.length > 3 ? `${times.slice(-3).join(" · ")} 외 ${times.length - 3}번` : times.join(" · ");
+  }
+
+  // 얼마 전에 했는지 → "3시간 전", "2일 전", "방금"
+  function agoText(s) {
+    if (!s) return "아직 기록 없음";
+    if (s.unit === "min") return s.n < 1 ? "방금" : `${s.n}분 전`;
+    return `${s.n}${s.unit === "hour" ? "시간" : "일"} 전`;
+  }
+
+  // 며칠전: 숫자 하나만 크게 (24시간 안이면 'N시간 전', 1시간 안이면 'N분 전')
   function renderSince() {
     $("#since-grid").innerHTML = Store.sinceTasks().map((t) => {
-      const n = Store.daysSince(t.id);
+      const s = Store.since(t.id);
       const a = Store.assignment(t.id);
-      const num = n === null ? `<b class="n none">–</b><small>기록 없음</small>`
-        : n === 0 ? `<b class="n word">오늘</b>`
-        : `<b class="n">${n}</b><small>일 전</small>`;
+      const unit = s && { min: "분 전", hour: "시간 전", day: "일 전" }[s.unit];
+      const num = !s ? `<b class="n none">–</b><small>기록 없음</small>`
+        : s.unit === "min" && s.n < 1 ? `<b class="n word">방금</b>`
+        : `<b class="n">${s.n}</b><small>${unit}</small>`;
       const mark = a ? `<i class="s-assign" title="${nameOf(a.by)} 담당">${pawSVG(colorOf(a.by), true)}</i>` : "";
       return `<button class="since-tile" data-task="${t.id}" type="button">${mark}
         <span class="s-label">${escapeHtml(t.title)}</span><span class="s-days">${num}</span></button>`;
@@ -264,14 +279,16 @@ const App = (() => {
     const t = Store.task(taskId);
     if (!t) return;
     const today = Store.dateKey();
-    const rec = Store.recordOn(t.id, today);
-    if (rec) return openRecordSheet(rec);
+    // 하루 한 번인 일(매일·한 번만)은 이미 했으면 바로 '이미 한 일' 팝업
+    // 여러 번 하는 일(multi)과 며칠전 일은 오늘 기록을 보여 주고 또 체크할 수 있어요
+    const repeatable = t.multi || t.type === "since";
+    const todays = Store.recordsOn(t.id, today);
+    if (!repeatable && todays.length) return openRecordSheet(todays[todays.length - 1]);
 
-    let sub = "매일";
+    let sub = t.multi ? "매일 · 여러 번" : "매일";
     if (t.type === "since") {
-      const n = Store.daysSince(t.id);
-      const last = Store.lastDone(t.id);
-      sub = n === null ? "아직 기록 없음" : `${n ? n + "일 전" : "오늘"} · ${nameOf(last.by)}`;
+      const s = Store.since(t.id);
+      sub = s ? `${agoText(s)} · ${nameOf(s.last.by)}` : "아직 기록 없음";
     } else if (t.type === "once") {
       sub = `${md(t.onKey)} ${wdOf(t.onKey)} · 한 번만`;
     }
@@ -281,7 +298,9 @@ const App = (() => {
     openSheet(`
       <h3>${escapeHtml(t.title)}</h3>
       <p class="sheet-sub">${sub}</p>
-      <p class="sheet-label">누가 했어요?</p>
+      ${repeatable && todays.length ? `<p class="sheet-label">오늘 한 기록 · 눌러서 고치기</p>
+        <div class="log-list today-recs">${todays.map((r) => logRowHTML(r, "", r.later ? "나중에" : Store.timeText(r.at))).join("")}</div>` : ""}
+      <p class="sheet-label">${repeatable && todays.length ? "또 했어요? 누가?" : "누가 했어요?"}</p>
       <div class="pick-row">
         ${ROLES.map((r) => pickHTML(r)).join("")}
         <i class="pick-div"></i>
@@ -291,6 +310,8 @@ const App = (() => {
       <button class="btn btn-link" data-sheet="close" type="button">닫기</button>`);
 
     $("#sheet").onclick = (e) => {
+      const row = e.target.closest("[data-rec]");
+      if (row) { const r = todays.find((x) => x.id === row.dataset.rec); if (r) return openRecordSheet(r); }
       const p = e.target.closest("[data-pick]");
       if (p) {
         Store.complete(t.id, p.dataset.pick);
@@ -318,7 +339,7 @@ const App = (() => {
     openSheet(`
       <h3>${escapeHtml(t.title)}</h3>
       <p class="sheet-sub">${when} · ${Net.iga(rec.by)} 했어요</p>
-      ${t.type === "daily" && isToday ? `<p class="sheet-warn">두 번 하지 않게 확인해 주세요</p>` : ""}
+      ${t.type === "daily" && !t.multi && isToday ? `<p class="sheet-warn">두 번 하지 않게 확인해 주세요</p>` : ""}
       <p class="sheet-label">다른 사람이 했으면 눌러서 바꾸기</p>
       <div class="pick-row">${ROLES.map((r) => pickHTML(r, { on: r === rec.by })).join("")}</div>
       <button class="btn btn-link danger" data-act="undo" type="button">완료 취소</button>
@@ -393,12 +414,13 @@ const App = (() => {
   // ---------- 할 일 추가 ----------
   const ADD_HELP = {
     daily: "매일 목록에 떠요. (밥, 약, 산책처럼)",
-    since: "'며칠전' 칸에 들어가서, 마지막으로 한 지 며칠 됐는지 보여 줘요. (목욕, 병원처럼)",
+    since: "'며칠전' 칸에 들어가서, 마지막으로 한 지 얼마나 됐는지 보여 줘요. 하루 안이면 'N시간 전'. (목욕, 배변판처럼)",
     once: "그날까지 메인에 D-day로 보이고, 당일엔 매일 목록에 같이 떠요. 하고 나면 사라져요.",
   };
   function openAddSheet() {
     const today = Store.dateKey();
     let kind = "keep", type = "daily"; // kind: "once"(한 번만) / "keep"(계속)
+    let multi = false;                  // 매일 할 일을 하루에 여러 번 (산책처럼)
     openSheet(`
       <h3>할 일 추가</h3>
       <input id="new-title" class="text-input" maxlength="14" placeholder="이름 (예: 귀 청소)" />
@@ -408,6 +430,9 @@ const App = (() => {
       <div class="seg small" id="seg-type">
         <button data-type="daily" class="on" type="button">매일</button><button data-type="since" type="button">얼마 전에</button>
       </div>
+      <div class="seg small" id="seg-multi">
+        <button data-multi="0" class="on" type="button">하루 한 번</button><button data-multi="1" type="button">하루 여러 번</button>
+      </div>
       <input id="new-date" class="text-input date-input" type="date" min="${today}" value="${Store.addDays(today, 1)}" hidden />
       <p class="sheet-note" id="add-help">${ADD_HELP.daily}</p>
       <button class="btn btn-main" data-act="add" type="button">추가</button>
@@ -416,6 +441,8 @@ const App = (() => {
       $$("#seg-kind button").forEach((b) => b.classList.toggle("on", b.dataset.kind === kind));
       $$("#seg-type button").forEach((b) => b.classList.toggle("on", b.dataset.type === type));
       $("#seg-type").hidden = kind !== "keep";
+      $$("#seg-multi button").forEach((b) => b.classList.toggle("on", (b.dataset.multi === "1") === multi));
+      $("#seg-multi").hidden = !(kind === "keep" && type === "daily");
       $("#new-date").hidden = kind !== "once";
       $("#new-title").placeholder = kind === "once" ? "이름 (예: 미용 예약)" : "이름 (예: 귀 청소)";
       $("#add-help").textContent = ADD_HELP[kind === "once" ? "once" : type];
@@ -425,6 +452,8 @@ const App = (() => {
       if (k) { kind = k.dataset.kind; return sync(); }
       const ty = e.target.closest("[data-type]");
       if (ty) { type = ty.dataset.type; return sync(); }
+      const mu = e.target.closest("[data-multi]");
+      if (mu) { multi = mu.dataset.multi === "1"; return sync(); }
       if (!e.target.closest("[data-act=add]")) return;
       const title = $("#new-title").value.trim();
       if (!title) return toast("이름을 적어 주세요");
@@ -434,7 +463,7 @@ const App = (() => {
         Store.addTask(title, "once", { onKey });
         toast(onKey === today ? "오늘 매일 목록에 넣었어요" : `${md(onKey)}에 넣었어요`);
       } else {
-        Store.addTask(title, type);
+        Store.addTask(title, type, { multi });
         toast(type === "daily" ? "매일 목록에 넣었어요" : "며칠전 칸에 넣었어요");
       }
       closeSheet();
@@ -583,10 +612,20 @@ const App = (() => {
       return `<div class="who-col"><div class="who-paw" style="--s:${s}px">${pawSVG(colorOf(r))}</div>
         <p><b>${byPerson[r]}</b><small>번</small></p><span>${nameOf(r)}</span></div>`;
     }).join("");
-    const rows = Store.tasks().filter((t) => byTask[t.id]).map((t) => {
-      const c = byTask[t.id];
+    // 할 일마다 막대 하나. 지운 할 일의 기록도 위 큰 숫자에 들어가 있으니 막대도 보여 줘요 (맨 아래)
+    const order = Store.tasks().map((t) => t.id);
+    const ids = Object.keys(byTask).sort((a, b) => {
+      const ia = order.indexOf(a), ib = order.indexOf(b);
+      return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
+    });
+    const rows = ids.map((id) => {
+      const t = Store.task(id);
+      const title = t ? t.title + (order.includes(id) ? "" : " (지운 일)") : "(지운 할 일)";
+      const c = byTask[id];
       const sum = ROLES.reduce((s, r) => s + c[r], 0);
-      return `<div class="who-row"><div class="who-top"><span>${escapeHtml(t.title)}</span><small>${ROLES.map((r) => c[r]).join(" · ")}</small></div>
+      // 숫자는 한 사람 이상인 사람만, 그 사람 색 점과 함께 (예: ● 2 ● 1)
+      const nums = ROLES.filter((r) => c[r]).map((r) => `<em><i style="background:${colorOf(r)}"></i>${c[r]}</em>`).join("");
+      return `<div class="who-row"><div class="who-top"><span>${escapeHtml(title)}</span><small class="who-nums">${nums}<b>${sum}번</b></small></div>
         <div class="who-bar">${ROLES.map((r) => c[r] ? `<i style="width:${(c[r] / sum) * 100}%;background:${colorOf(r)}"></i>` : "").join("")}</div></div>`;
     }).join("");
     $("#log-body").innerHTML = `

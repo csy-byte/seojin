@@ -605,3 +605,11 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .legend { display: flex; justify-content: center; gap: 12px; }
 .legend span { display: flex; align-items: center; gap: 4px; font: 500 10px var(--font-ui); color: var(--weekday); }
 .legend i { width: 8px; height: 8px; border-radius: 50%; }
+
+/* 누가? — 할 일별 숫자: 사람 색 점 + 횟수 */
+.who-nums { display: inline-flex; align-items: center; gap: 8px; }
+.who-nums em { display: inline-flex; align-items: center; gap: 3px; font-style: normal; }
+.who-nums em i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.who-nums b { margin-left: 2px; font-weight: 700; color: var(--ink); }
+/* 여러 번 하는 일 팝업: 오늘 기록 목록 */
+.sheet .today-recs { margin: 0 0 12px; }

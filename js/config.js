@@ -160,11 +160,12 @@ const CONFIG = {
   // type: "daily"(매일) / "since"(며칠전 — 며칠 전에 했는지만 보여 줘요)
   //       앱에서 추가하면 "once"(한 번만 — 정한 날 하루)도 생겨요
   // time: 매일 할 일 옆에 같이 보여줄 시간 (없으면 "")
+  // multi: true면 하루에 여러 번 체크할 수 있어요 (매일 할 일만. 며칠전 일은 원래 여러 번 돼요)
   DEFAULT_TASKS: [
     { id: "breakfast", title: "아침밥주기", type: "daily" },
     { id: "dinner",    title: "저녁밥주기", type: "daily" },
     { id: "medicine",  title: "약주기",     type: "daily" },
-    { id: "walk",      title: "산책하기",   type: "daily" },
+    { id: "walk",      title: "산책하기",   type: "daily", multi: true }, // multi: 하루에 여러 번 (시간이 옆에 쌓여요)
     { id: "grooming",  title: "위생미용",   type: "since" },
     { id: "pad",       title: "배변판갈기", type: "since" },
     { id: "nails",     title: "발톱깎기",   type: "since" },
