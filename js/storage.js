@@ -207,6 +207,17 @@ const Store = (() => {
       }
     }
 
+    // 다른 사람 공책: 서버에서 텅 비어 있으면(데모 서버 재시작) 내 복사본으로 다시 채워 줘요
+    // → 그 사람 폰이 아직 안 들어와도, 새로 들어온 폰이 지난 기록을 다 볼 수 있어요
+    //   (비어 있을 때만 써요. 주인 폰이 쓰고 있는 공책은 건드리지 않아요)
+    for (const r of ROLES) {
+      if (r === role || !records[r]) continue;
+      const other = records[r];
+      const empty = SECTIONS.every((s) => !other[s] || Object.keys(other[s]).length === 0);
+      const mineHas = SECTIONS.some((s) => Object.keys(local.books[r][s] || {}).length > 0);
+      if (empty && mineHas) p5party.setShared(other, plain(local.books[r]));
+    }
+
     if (!changed) return;
     rebuild();
     save();
