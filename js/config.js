@@ -175,15 +175,26 @@ const CONFIG = {
   //       앱에서 추가하면 "once"(한 번만 — 정한 날 하루)도 생겨요
   // time: 매일 할 일 옆에 같이 보여줄 시간 (없으면 "")
   // multi: true면 하루에 여러 번 체크할 수 있어요 (매일 할 일만. 며칠전 일은 원래 여러 번 돼요)
+  // say: 버튼에 적히는 짧은 말 / ask: 팝업·기록에 나오는 지니 말투 (없으면 title을 그대로 써요)
   DEFAULT_TASKS: [
-    { id: "breakfast", title: "아침밥주기", type: "daily" },
-    { id: "dinner",    title: "저녁밥주기", type: "daily" },
-    { id: "medicine",  title: "약주기",     type: "daily" },
-    { id: "walk",      title: "산책하기",   type: "daily", multi: true }, // multi: 하루에 여러 번 (시간이 옆에 쌓여요)
-    { id: "grooming",  title: "위생미용",   type: "since" },
-    { id: "pad",       title: "배변판갈기", type: "since" },
-    { id: "nails",     title: "발톱깎기",   type: "since" },
-    { id: "hospital",  title: "병원가기",   type: "since" },
-    { id: "bath",      title: "목욕시키기", type: "since" },
+    { id: "breakfast", title: "아침밥주기", type: "daily", say: "아침밥!", ask: "아침밥 줘!" },
+    { id: "dinner",    title: "저녁밥주기", type: "daily", say: "저녁밥!", ask: "저녁밥 줘!" },
+    { id: "medicine",  title: "약주기",     type: "daily", say: "약!",     ask: "약 챙겨줘!" },
+    { id: "walk",      title: "산책하기",   type: "daily", multi: true, say: "산책!", ask: "산책 가자!" }, // multi: 하루에 여러 번
+    { id: "grooming",  title: "위생미용",   type: "since", say: "미용",   ask: "미용해줘" },
+    { id: "pad",       title: "배변판갈기", type: "since", say: "배변판", ask: "배변판 갈아줘" },
+    { id: "nails",     title: "발톱깎기",   type: "since", say: "발톱",   ask: "발톱 깎아줘" },
+    { id: "hospital",  title: "병원가기",   type: "since", say: "병원",   ask: "병원 가자" },
+    { id: "bath",      title: "목욕시키기", type: "since", say: "목욕",   ask: "목욕하자" },
+  ],
+
+  // 매일 버튼 색 (순서대로 돌아가며 써요). 가족 색(주황·빨강·노랑·갈색)과 안 겹치게 골랐어요
+  // [윗면, 옆면]
+  KEY_COLORS: [
+    ["#46B6F6", "#2479C4"], // 하늘
+    ["#3DCFAF", "#1C8E76"], // 민트
+    ["#FF7DB5", "#CC4686"], // 핑크
+    ["#9CD94A", "#5E9A22"], // 라임
+    ["#8F8CF6", "#5A55C4"], // 라벤더 (5번째부터)
   ],
 };

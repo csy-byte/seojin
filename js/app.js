@@ -111,13 +111,42 @@ const App = (() => {
     if (screen === "log") renderLog();
   }
 
+  // ---------- 팝 토이 디자인 도우미 ----------
+  const KEYC = CONFIG.KEY_COLORS || [["#46B6F6", "#2479C4"]];
+  const DEF = Object.fromEntries((CONFIG.DEFAULT_TASKS || []).map((t) => [t.id, t]));
+  const sayOf = (t) => (t && (t.say || (DEF[t.id] && DEF[t.id].say) || t.title)) || "";   // 버튼에 적는 짧은 말
+  const askOf = (t) => (t && (t.ask || (DEF[t.id] && DEF[t.id].ask) || t.title)) || "";   // 지니 말투
+  const rgbOf = (hex) => { const h = hex.replace("#", ""); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); };
+  const lumOf = (hex) => { const [r, g, b] = rgbOf(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
+  const darken = (hex, t) => "#" + rgbOf(hex).map((v) => Math.round(v * (1 - t)).toString(16).padStart(2, "0")).join("");
+  // 가족 색을 CSS 변수로 (키 윗면 · 옆면 · 그 위 글자색)
+  const famStyle = (r) => { const c = colorOf(r); return `--fam:${c};--fam-side:${darken(c, 0.28)};--fam-ink:${lumOf(c) > 0.6 ? "var(--ink)" : "var(--white)"}`; };
+  // 발바닥 SVG — fill: 채우기 색('none'이면 비움), stroke: 외곽선 색, sw: 외곽선 굵기(100칸 기준)
+  function pawMark(fill, stroke = "none", sw = 0) {
+    return `<svg viewBox="0 0 100 96" aria-hidden="true"><g fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" paint-order="stroke">
+      <ellipse cx="15" cy="47" rx="10.5" ry="14" transform="rotate(-22 15 47)"/><ellipse cx="35" cy="20" rx="11.5" ry="16" transform="rotate(-8 35 20)"/>
+      <ellipse cx="65" cy="20" rx="11.5" ry="16" transform="rotate(8 65 20)"/><ellipse cx="85" cy="47" rx="10.5" ry="14" transform="rotate(22 85 47)"/>
+      <path d="M50 45 C31 45 19 64 21 77 C23 91 37 92 50 86 C63 92 77 91 79 77 C81 64 69 45 50 45 Z"/></g></svg>`;
+  }
+  // 가족 키 (Figma FamilyKey) — on: 눌림 + LED / off: 못 누름 / note: 키 아래 작은 글씨
+  function famKeyHTML(r, { on = false, off = false, note = "", noteOk = false, attrs = "", display = false } = {}) {
+    return `<button class="fam-key ${on ? "pressed" : ""} ${off ? "off" : ""} ${display ? "display" : ""}" style="${famStyle(r)}" ${attrs} type="button" ${off ? "disabled" : ""}>
+      <span class="fk-led"></span><span class="fk-well"></span><span class="fk-side"></span>
+      <span class="fk-top">${pawMark("none", "currentColor", 7)}<b>${nameOf(r)}</b></span>
+      ${note ? `<span class="fk-note ${noteOk ? "ok" : ""}">${note}</span>` : ""}</button>`;
+  }
+  const VS_KEY = `<button class="fam-key vs" data-act="duel" type="button"><span class="fk-led"></span><span class="fk-well"></span><span class="fk-side"></span>
+    <span class="fk-top"><b class="vs">VS</b><b>대결!</b></span></button>`;
+  // 시트 맨 위 작은 LCD (제목 · 설명 · 도트 지니)
+  function sheetHead(title, sub, mood) {
+    return `<div class="bezel sm"><div class="lcd sheet-lcd"><b class="sl-title">${escapeHtml(title)}</b><span class="sl-sub">${sub}</span>
+      ${mood ? `<img class="lcd-jini mini" src="assets/jini_pixel_${mood}.png" alt="">` : ""}</div></div>`;
+  }
+
   // 발바닥 고르기 버튼 하나 (팝업 공용)
   // on: 고른 상태(진한 원 + 체크), off: 못 고름(흐리게), note: 이름 아래 작은 글씨
-  const CHECK = `<i class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg></i>`;
   function pickHTML(r, { on = false, off = false, note = "" } = {}) {
-    return `<button class="pick ${on ? "on" : ""} ${off ? "off" : ""}" data-pick="${r}" type="button" ${off ? "disabled" : ""}>
-      <span class="pick-ring">${pawSVG(colorOf(r))}${on ? CHECK : ""}</span>
-      <span class="pick-name">${nameOf(r)}</span>${note ? `<small>${note}</small>` : ""}</button>`;
+    return famKeyHTML(r, { on, off, note, attrs: `data-pick="${r}"` });
   }
 
   // ======================================================
@@ -142,8 +171,7 @@ const App = (() => {
     const online = Net.status === "online";
     $("#role-row").innerHTML = ROLES.map((r) => {
       const taken = online && Net.roleTakenByOther(r);
-      return `<button class="role-btn" data-role="${r}" type="button" ${taken ? "disabled" : ""}>
-        ${pawSVG(colorOf(r))}<span>${nameOf(r)}</span><small>${taken ? "다른 폰이 사용 중" : ""}</small></button>`;
+      return famKeyHTML(r, { off: taken, note: taken ? "다른 폰" : "", attrs: `data-role="${r}"` });
     }).join("");
   }
 
@@ -155,7 +183,7 @@ const App = (() => {
     $("#setup-status").textContent = "서버에 연결하는 중…";
     const ok = await Net.connect(room);
     if (!ok) {
-      $("#setup-status").innerHTML = `${escapeHtml(Net.failReason)}<br><button class="btn-link" onclick="location.reload()">다시 시도</button>`;
+      $("#setup-status").innerHTML = `${escapeHtml(Net.failReason)}<br><button class="text-btn" onclick="location.reload()">다시 시도</button>`;
       return;
     }
     $("#setup-status").textContent = `방 ${room}에 들어왔어요.`;
@@ -184,6 +212,7 @@ const App = (() => {
   function renderMain() {
     if (screen !== "main") return;
     renderToday();
+    renderMemo();
     renderPaws();
     renderUpcoming();
     renderDaily();
@@ -194,23 +223,41 @@ const App = (() => {
   // 일력 (탁상달력 한 장) — 누르면 기록 화면
   function renderToday() {
     const d = new Date();
-    $("#today-card").innerHTML = `
-      <i class="ring"></i><i class="ring"></i>
-      <span class="iljuk-band">${d.getMonth() + 1}월</span>
-      <span class="iljuk-day"><b>${d.getDate()}</b><small>${WD[d.getDay()]}요일</small></span>`;
+    const EN = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    $("#today-card").innerHTML = `<small>${EN[d.getDay()]}  ${WD[d.getDay()]}요일</small>
+      <b>${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}</b>`;
+    // 오늘 매일 할 일을 다 해 주면 LCD 지니가 웃어요
+    const items = Store.dailyItems();
+    const happy = items.length > 0 && items.every((it) => it.record);
+    const src = `assets/jini_pixel_${happy ? "happy" : "idle"}.png`;
+    const img = $("#lcd-jini");
+    if (img && !img.src.endsWith(src)) img.src = src;
+  }
+
+  // LCD 메모 (가족 공유, 가장 최근 것 하나) — 누르면 쓰기
+  function renderMemo() {
+    const m = Store.memo();
+    $("#memo-card").innerHTML = `<span class="mh">MEMO<span>✎ 쓰기</span></span>` + (m
+      ? `<span class="mt">${escapeHtml(m.text)}</span><span class="mw">${nameOf(m.by)} · ${md(Store.dateKey(new Date(m.at)))} ${Store.timeText(m.at)}</span>`
+      : `<span class="mt empty">눌러서 가족한테 메모 남기기</span><span class="mw">&nbsp;</span>`);
   }
 
   // 가족 발바닥: 최근 7일 동안 많이 한 사람일수록 커져요 (자리는 사람마다 고정)
-  const SLOTS = [[24, 30], [66, 26], [42, 76], [82, 72]]; // 발바닥 가운데 위치 (%) — Figma 배치
+  // 기여도 스티커 자리 (1~4위) — 지그재그 버튼 사이 빈 곳 (Figma 배치)
+  const STICK = [
+    { pos: "right:0;top:4px", r: -8 }, { pos: "right:4px;top:96px", r: 10 },
+    { pos: "left:0;top:166px", r: -10 }, { pos: "left:12px;top:236px", r: 8 },
+  ];
   function renderPaws() {
     const c = Store.weekCounts();
     const max = Math.max(1, ...ROLES.map((r) => c[r]));
     const none = ROLES.every((r) => !c[r]);
-    $("#paw-cluster").innerHTML = ROLES.map((r, i) => {
-      const size = none ? 40 : Math.round(24 + 36 * (c[r] / max));   // 24~60px
-      const [x, y] = SLOTS[i % SLOTS.length];
-      return `<div class="cl-paw" style="left:${x}%;top:${y}%;--s:${size}px" title="최근 7일 ${c[r]}번">
-        ${pawSVG(colorOf(r))}<span>${nameOf(r)}</span></div>`;
+    const ranked = [...ROLES].sort((a, b) => c[b] - c[a]);
+    $("#paw-cluster").innerHTML = ranked.map((r, i) => {
+      const size = none ? 34 : Math.round(26 + 40 * (c[r] / max));   // 26~66px
+      const p = STICK[i % STICK.length];
+      return `<div class="rank-sticker" style="${p.pos};--r:${p.r}deg;--s:${size}px" title="최근 7일 ${c[r]}번">
+        <span class="rs-paw">${pawMark(colorOf(r), "#fffdf8", 10)}</span><span class="rs-tag"><b>${i + 1}</b>${nameOf(r)}</span></div>`;
     }).join("");
   }
 
@@ -221,26 +268,42 @@ const App = (() => {
     if (!up.length) { el.hidden = true; return; }
     const u = up[0];
     el.dataset.task = u.task.id;
-    el.innerHTML = `<b>D-${u.days}</b><span>${escapeHtml(u.task.title)}</span>
-      <small>${md(u.task.onKey)} ${wdOf(u.task.onKey)}${up.length > 1 ? ` · 외 ${up.length - 1}개` : ""}</small>`;
+    el.innerHTML = `<b>D-${u.days}</b>${escapeHtml(askOf(u.task))}
+      <small>${md(u.task.onKey)} ${wdOf(u.task.onKey)}${up.length > 1 ? ` · 외 ${up.length - 1}` : ""}</small>`;
     el.hidden = false;
   }
 
   // 매일 할 일: 체크한 사람 색으로 발바닥이 차요
   // 아직 안 했으면 빈 발바닥 — 결투로 정해진 담당이 있으면 윤곽선이 그 사람 색
   function renderDaily() {
+    // 버튼 색은 할 일마다 고정 (지우거나 순서를 바꿔도 안 바뀌게): 기본 할 일 = 정해진 순서, 추가한 일 = 이름표로 계산
+    const defDaily = (CONFIG.DEFAULT_TASKS || []).filter((t) => t.type === "daily").map((t) => t.id);
+    const colorIdx = (id) => { const i = defDaily.indexOf(id); if (i >= 0) return i; let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
     $("#daily-list").innerHTML = Store.dailyItems().map((it) => {
       const t = it.task, r = it.record;
       const a = !r && Store.assignment(t.id);
-      const paw = r ? pawSVG(colorOf(r.by)) : pawSVG(a ? colorOf(a.by) : "#bb9999", true);
-      let sub = "";
-      if (r && t.multi) sub = timesText(it.records);   // 여러 번: 8:10 · 13:20 · 19:05
-      else if (r) sub = Store.timeText(r.at);
-      else if (t.type === "once") sub = it.late ? `${it.late}일 지남` : "오늘";
-      else if (t.time) sub = t.time;
-      return `<button class="task-row ${a ? "assigned" : ""}" data-task="${t.id}" type="button">
-        <span class="t-title">${escapeHtml(t.title)}</span><span class="t-sub">${sub}</span>
-        <span class="t-paw" ${a ? `title="${nameOf(a.by)} 담당"` : ""}>${paw}</span></button>`;
+      const [key, side] = t.type === "once" ? ["#B14AD6", "#7A2799"] : KEYC[colorIdx(t.id) % KEYC.length];
+      let paw, cls = "", time = "", state;
+      if (r) {                       // 해 줌 = 눌린 버튼 + 그 사람 색으로 채운 발바닥 + 시간
+        cls = "done";
+        time = r.later ? "나중에" : Store.timeText(r.at);
+        paw = pawMark(colorOf(r.by));
+        state = `${nameOf(r.by)} ${time}`;
+      } else if (a) {                // 담당자 정해짐 = 발바닥 외곽선이 그 사람 색
+        cls = "assigned";
+        paw = pawMark("none", colorOf(a.by), 6);
+        state = `${nameOf(a.by)} 담당`;
+      } else {                       // 아직 = 흰 외곽선
+        paw = pawMark("none", "#fffdf8", 6);
+        state = t.type === "once" && it.late ? `${it.late}일 지남` : "아직";
+      }
+      const n = (it.records || []).length;
+      const badge = t.multi && n > 1 ? `<i class="pb-badge">×${n}</i>` : "";
+      const say = sayOf(t);
+      return `<button class="pop-btn ${cls}" data-task="${t.id}" type="button" style="--key:${key};--side:${side};${r ? famStyle(r.by) : ""}" aria-label="${escapeHtml(askOf(t))} · ${state}">
+        <span class="pb-well"></span><span class="pb-side"></span>
+        <span class="pb-cap"><span class="pb-gloss"></span><span class="pb-paw">${paw}${r ? `<b class="pb-time">${time}</b>` : ""}</span>
+        <span class="pb-label ${say.length > 4 ? "long" : ""}">${escapeHtml(say)}</span></span>${badge}</button>`;
     }).join("");
   }
 
@@ -262,13 +325,14 @@ const App = (() => {
     $("#since-grid").innerHTML = Store.sinceTasks().map((t) => {
       const s = Store.since(t.id);
       const a = Store.assignment(t.id);
-      const unit = s && { min: "분 전", hour: "시간 전", day: "일 전" }[s.unit];
-      const num = !s ? `<b class="n none">–</b><small>기록 없음</small>`
-        : s.unit === "min" && s.n < 1 ? `<b class="n word">방금</b>`
-        : `<b class="n">${s.n}</b><small>${unit}</small>`;
-      const mark = a ? `<i class="s-assign" title="${nameOf(a.by)} 담당">${pawSVG(colorOf(a.by), true)}</i>` : "";
-      return `<button class="since-tile" data-task="${t.id}" type="button">${mark}
-        <span class="s-label">${escapeHtml(t.title)}</span><span class="s-days">${num}</span></button>`;
+      const unit = s && { min: "분", hour: "시간", day: "일" }[s.unit];
+      const num = !s ? `<b>--</b>`
+        : s.unit === "min" && s.n < 1 ? `<b class="word">방금</b>`
+        : `<b>${s.n}</b><small>${unit}</small>`;
+      return `<button class="since-cell" data-task="${t.id}" type="button" style="${a ? `--fam:${colorOf(a.by)}` : ""}"
+        aria-label="${escapeHtml(askOf(t))}${s ? ` · ${agoText(s)}` : ""}${a ? ` · ${nameOf(a.by)} 담당` : ""}">
+        <span class="sc-win"><span class="sc-lcd">${num}</span></span>
+        <span class="sc-label">${escapeHtml(sayOf(t))}</span><i class="sc-led ${a ? "on" : ""}"></i></button>`;
     }).join("");
   }
 
@@ -285,7 +349,7 @@ const App = (() => {
     const todays = Store.recordsOn(t.id, today);
     if (!repeatable && todays.length) return openRecordSheet(todays[todays.length - 1]);
 
-    let sub = t.multi ? "매일 · 여러 번" : "매일";
+    let sub = t.multi ? "매일 · 여러 번" : "매일 · 아직 안 해 줬어";
     if (t.type === "since") {
       const s = Store.since(t.id);
       sub = s ? `${agoText(s)} · ${nameOf(s.last.by)}` : "아직 기록 없음";
@@ -296,18 +360,13 @@ const App = (() => {
     if (a) sub += ` · ${nameOf(a.by)} 담당`;
 
     openSheet(`
-      <h3>${escapeHtml(t.title)}</h3>
-      <p class="sheet-sub">${sub}</p>
-      ${repeatable && todays.length ? `<p class="sheet-label">오늘 한 기록 · 눌러서 고치기</p>
-        <div class="log-list today-recs">${todays.map((r) => logRowHTML(r, "", r.later ? "나중에" : Store.timeText(r.at))).join("")}</div>` : ""}
-      <p class="sheet-label">${repeatable && todays.length ? "또 했어요? 누가?" : "누가 했어요?"}</p>
-      <div class="pick-row">
-        ${ROLES.map((r) => pickHTML(r)).join("")}
-        <i class="pick-div"></i>
-        <button class="pick" data-act="duel" type="button"><span class="pick-ring">${swordsSVG()}</span><span class="pick-name">결투</span></button>
-      </div>
-      ${t.custom ? `<button class="btn btn-link danger" data-act="remove" type="button">목록에서 삭제</button>` : ""}
-      <button class="btn btn-link" data-sheet="close" type="button">닫기</button>`);
+      ${sheetHead(askOf(t), sub, "happy")}
+      ${repeatable && todays.length ? `<p class="sub-label">오늘 해 준 기록 · 눌러서 고치기</p>
+        <div class="bezel slim"><div class="lcd lcd-list">${todays.map((r) => logRowHTML(r, "", r.later ? "나중에" : Store.timeText(r.at))).join("")}</div></div>` : ""}
+      <p class="printed">${repeatable && todays.length ? "또 해 줬어? 누가?" : "누가 해 줬어?"}</p>
+      <div class="fam-row">${ROLES.map((r) => pickHTML(r)).join("")}<i class="fam-div"></i>${VS_KEY}</div>
+      ${t.custom ? `<button class="text-btn danger" data-act="remove" type="button">목록에서 삭제</button>` : ""}
+      <button class="pill-key mint" data-sheet="close" type="button"><span>닫기</span></button>`);
 
     $("#sheet").onclick = (e) => {
       const row = e.target.closest("[data-rec]");
@@ -337,13 +396,14 @@ const App = (() => {
     const isToday = rec.dateKey === today;
     const when = rec.later ? `${md(rec.dateKey)} (나중에 체크)` : `${isToday ? "오늘" : md(rec.dateKey)} ${Store.timeText(rec.at)}`;
     openSheet(`
-      <h3>${escapeHtml(t.title)}</h3>
-      <p class="sheet-sub">${when} · ${Net.iga(rec.by)} 했어요</p>
-      ${t.type === "daily" && !t.multi && isToday ? `<p class="sheet-warn">두 번 하지 않게 확인해 주세요</p>` : ""}
-      <p class="sheet-label">다른 사람이 했으면 눌러서 바꾸기</p>
-      <div class="pick-row">${ROLES.map((r) => pickHTML(r, { on: r === rec.by })).join("")}</div>
-      <button class="btn btn-link danger" data-act="undo" type="button">완료 취소</button>
-      <button class="btn btn-main" data-sheet="close" type="button">닫기</button>`);
+      ${sheetHead(askOf(t), `${Net.iga(rec.by)} 해 줬어 · ${when}`, "happy")}
+      ${t.type === "daily" && !t.multi && isToday ? `<p class="sheet-warn">벌써 해 줬어! 두 번 주지 않게 확인해 줘</p>` : ""}
+      <p class="printed">다른 사람이었어? 눌러서 바꾸기</p>
+      <div class="fam-row">${ROLES.map((r) => pickHTML(r, { on: r === rec.by })).join("")}</div>
+      <div class="sheet-btns">
+        <button class="pill-key lilac" data-act="undo" type="button"><span>안 해 줬어 (취소)</span></button>
+        <button class="pill-key mint" data-sheet="close" type="button"><span>닫기</span></button>
+      </div>`);
 
     $("#sheet").onclick = (e) => {
       const p = e.target.closest("[data-pick]");
@@ -378,16 +438,15 @@ const App = (() => {
       const online = Net.onlineRoles();
       [...picked].forEach((r) => { if (!online.includes(r)) picked.delete(r); });
       openSheet(`
-        <h3>누구누구 결투할까요?</h3>
-        <p class="sheet-sub">${escapeHtml(t.title)} · 점수 꼴찌가 담당</p>
-        <div class="pick-row">${ROLES.map((r) => {
+        ${sheetHead("누가 해 줄 거야?", `${escapeHtml(askOf(t))} · 점수 꼴찌가 담당`, "idle")}
+        <p class="printed">같이 할 사람 눌러서 넣고 빼기</p>
+        <div class="fam-row">${ROLES.map((r) => {
           if (r === me) return pickHTML(r, { on: true, note: "나" });
-          if (!online.includes(r)) return pickHTML(r, { off: true, note: "접속 안 함" });
+          if (!online.includes(r)) return pickHTML(r, { off: true, note: "없음" });
           return pickHTML(r, { on: picked.has(r), note: "접속 중" });
         }).join("")}</div>
-        <p class="sheet-note">눌러서 넣고 빼요. 각자 자기 폰으로 동시에 하고, 점수가 제일 낮은 사람이 담당이에요.</p>
-        <button class="btn btn-main" data-act="go" type="button">${picked.size ? `${picked.size + 1}명이서 결투 시작` : "같이 할 사람을 골라 주세요"}</button>
-        <button class="btn btn-link" data-act="back" type="button">뒤로</button>`);
+        <button class="big-key purple" data-act="go" type="button"><span>${picked.size ? `${picked.size + 1}명이서 대결!` : "같이 할 사람을 골라 줘"}</span></button>
+        <button class="pill-key mint" data-act="back" type="button"><span>뒤로</span></button>`);
     };
     draw();
     $("#sheet").onclick = (e) => {
@@ -413,37 +472,39 @@ const App = (() => {
 
   // ---------- 할 일 추가 ----------
   const ADD_HELP = {
-    daily: "매일 목록에 떠요. (밥, 약, 산책처럼)",
-    since: "'며칠전' 칸에 들어가서, 마지막으로 한 지 얼마나 됐는지 보여 줘요. 하루 안이면 'N시간 전'. (목욕, 배변판처럼)",
-    once: "그날까지 메인에 D-day로 보이고, 당일엔 매일 목록에 같이 떠요. 하고 나면 사라져요.",
+    daily: "매일 버튼이 새로 생겨요. (밥, 약, 산책처럼)",
+    since: "'며칠 됐어?' 칸에 생겨서, 마지막으로 해 준 지 얼마나 됐는지 보여 줘요. (목욕, 배변판처럼)",
+    once: "그날까지 LCD에 D-day로 뜨고, 당일엔 매일 버튼에 같이 떠요. 해 주면 사라져요.",
   };
   function openAddSheet() {
     const today = Store.dateKey();
     let kind = "keep", type = "daily"; // kind: "once"(한 번만) / "keep"(계속)
     let multi = false;                  // 매일 할 일을 하루에 여러 번 (산책처럼)
     openSheet(`
-      <h3>할 일 추가</h3>
-      <input id="new-title" class="text-input" maxlength="14" placeholder="이름 (예: 귀 청소)" />
-      <div class="seg big" id="seg-kind">
+      ${sheetHead("이것도 해 줘!", "새로 해 줘야 할 일을 알려 줘", "idle")}
+      <input id="new-title" class="lcd-input" maxlength="14" placeholder="이름 (예: 귀 청소)" />
+      <p class="sub-label">얼마나?</p>
+      <div class="toggle2" id="seg-kind">
         <button data-kind="once" type="button">한 번만</button><button data-kind="keep" class="on" type="button">계속</button>
       </div>
-      <div class="seg small" id="seg-type">
-        <button data-type="daily" class="on" type="button">매일</button><button data-type="since" type="button">얼마 전에</button>
+      <div id="seg-type-wrap"><p class="sub-label">언제?</p>
+        <div class="toggle2" id="seg-type"><button data-type="daily" class="on" type="button">매일</button><button data-type="since" type="button">며칠마다</button></div></div>
+      <div id="seg-multi-wrap"><p class="sub-label">하루에</p>
+        <div class="toggle2" id="seg-multi"><button data-multi="0" class="on" type="button">한 번</button><button data-multi="1" type="button">여러 번</button></div></div>
+      <div id="date-wrap" hidden><p class="sub-label">언제 해야 해?</p>
+        <input id="new-date" class="lcd-input date-input" type="date" min="${today}" value="${Store.addDays(today, 1)}" /></div>
+      <p class="sheet-help" id="add-help">${ADD_HELP.daily}</p>
+      <div class="sheet-btns">
+        <button class="big-key purple" data-act="add" type="button"><span>추가!</span></button>
       </div>
-      <div class="seg small" id="seg-multi">
-        <button data-multi="0" class="on" type="button">하루 한 번</button><button data-multi="1" type="button">하루 여러 번</button>
-      </div>
-      <input id="new-date" class="text-input date-input" type="date" min="${today}" value="${Store.addDays(today, 1)}" hidden />
-      <p class="sheet-note" id="add-help">${ADD_HELP.daily}</p>
-      <button class="btn btn-main" data-act="add" type="button">추가</button>
-      <button class="btn btn-link" data-sheet="close" type="button">닫기</button>`);
+      <button class="pill-key mint" data-sheet="close" type="button"><span>닫기</span></button>`);
     const sync = () => {
       $$("#seg-kind button").forEach((b) => b.classList.toggle("on", b.dataset.kind === kind));
       $$("#seg-type button").forEach((b) => b.classList.toggle("on", b.dataset.type === type));
-      $("#seg-type").hidden = kind !== "keep";
+      $("#seg-type-wrap").hidden = kind !== "keep";
       $$("#seg-multi button").forEach((b) => b.classList.toggle("on", (b.dataset.multi === "1") === multi));
-      $("#seg-multi").hidden = !(kind === "keep" && type === "daily");
-      $("#new-date").hidden = kind !== "once";
+      $("#seg-multi-wrap").hidden = !(kind === "keep" && type === "daily");
+      $("#date-wrap").hidden = kind !== "once";
       $("#new-title").placeholder = kind === "once" ? "이름 (예: 미용 예약)" : "이름 (예: 귀 청소)";
       $("#add-help").textContent = ADD_HELP[kind === "once" ? "once" : type];
     };
@@ -456,20 +517,48 @@ const App = (() => {
       if (mu) { multi = mu.dataset.multi === "1"; return sync(); }
       if (!e.target.closest("[data-act=add]")) return;
       const title = $("#new-title").value.trim();
-      if (!title) return toast("이름을 적어 주세요");
+      if (!title) return toast("이름을 적어 줘");
       if (kind === "once") {
         let onKey = $("#new-date").value || today;
         if (onKey < today) onKey = today;
         Store.addTask(title, "once", { onKey });
-        toast(onKey === today ? "오늘 매일 목록에 넣었어요" : `${md(onKey)}에 넣었어요`);
+        toast(onKey === today ? "오늘 매일 버튼에 넣었어요" : `${md(onKey)}에 넣었어요`);
       } else {
         Store.addTask(title, type, { multi });
-        toast(type === "daily" ? "매일 목록에 넣었어요" : "며칠전 칸에 넣었어요");
+        toast(type === "daily" ? "매일 버튼에 넣었어요" : "며칠 됐어? 칸에 넣었어요");
       }
       closeSheet();
       refresh();
     };
     setTimeout(() => $("#new-title").focus(), 250);
+  }
+
+  // ---------- LCD 메모 (가족 공유 한 줄) ----------
+  function openMemoSheet() {
+    const m = Store.memo();
+    openSheet(`
+      ${sheetHead("메모 남기기", "가족 모두의 LCD에 떠요 (가장 최근 것 하나)", "idle")}
+      <input id="memo-input" class="lcd-input" maxlength="40" placeholder="예: 사료 1봉 남음! 주문해 줘" value="${m ? escapeHtml(m.text) : ""}" />
+      <button class="big-key purple" data-act="save" type="button"><span>남기기</span></button>
+      <div class="sheet-btns">
+        ${m ? `<button class="pill-key lilac" data-act="clear" type="button"><span>메모 지우기</span></button>` : ""}
+        <button class="pill-key mint" data-sheet="close" type="button"><span>닫기</span></button>
+      </div>`);
+    const save = () => {
+      const v = $("#memo-input").value.trim();
+      if (!v) return toast("메모를 적어 줘");
+      Store.setMemo(v, Store.myRole());
+      closeSheet();
+      toast("메모 남겼어요");
+      refresh();
+    };
+    $("#memo-input").addEventListener("keydown", (e) => { if (e.key === "Enter") save(); });
+    $("#sheet").onclick = (e) => {
+      const act = e.target.closest("[data-act]")?.dataset.act;
+      if (act === "save") return save();
+      if (act === "clear") { Store.setMemo("", Store.myRole()); closeSheet(); toast("메모 지웠어요"); refresh(); }
+    };
+    setTimeout(() => $("#memo-input").focus(), 250);
   }
 
   // ======================================================
@@ -481,6 +570,7 @@ const App = (() => {
     logView.filter = opts.filter || "all";
     logView.day = opts.day || today;
     logView.month = logView.day.slice(0, 7);
+    chipEdit.on = false;
     showScreen("log");
     renderLog();
   }
@@ -501,11 +591,17 @@ const App = (() => {
   // ---------- 언제? ----------
   function renderWhen() {
     const today = Store.dateKey();
-    // 칩: 전체 → 며칠전 일 → 매일 일 → 한 번만 일 (며칠전 일을 앞에: 골라 볼 일이 더 많아서)
-    const order = ["since", "daily", "once"];
-    const tasks = [...Store.tasks()].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+    // 칩: 전체 → 할 일 순서대로 (꾹 누르면 순서 바꾸기 · 지우기)
+    const tasks = Store.tasks();
     if (logView.filter !== "all" && !tasks.some((t) => t.id === logView.filter)) logView.filter = "all";
-    $("#log-chips").innerHTML = chipsHTML([["all", "전체"], ...tasks.map((t) => [t.id, t.title.replace(/주기$|하기$|시키기$/, "") || t.title])], logView.filter);
+    const chipLabel = (t) => sayOf(t).replace(/!$/, "");
+    const chipsEl = $("#log-chips");
+    chipsEl.classList.toggle("editing", chipEdit.on);
+    chipsEl.innerHTML = chipEdit.on
+      ? `<p class="chip-hint">끌어서 순서 바꾸기 · × 눌러서 지우기</p>`
+        + tasks.map((t) => `<button class="chip" data-chip="${t.id}" type="button">${escapeHtml(chipLabel(t))}<i class="chip-x" data-del="${t.id}" aria-label="${escapeHtml(askOf(t))} 지우기">×</i></button>`).join("")
+        + `<button class="chip chip-done" data-edit-done type="button">완료</button>`
+      : chipsHTML([["all", "전체"], ...tasks.map((t) => [t.id, chipLabel(t)])], logView.filter);
 
     const f = logView.filter;
     const [y, m] = logView.month.split("-").map(Number);
@@ -522,7 +618,7 @@ const App = (() => {
         if (p !== null) mark = `<i class="bar"><i style="width:${Math.round(p * 100)}%"></i></i>`;
       } else {
         const r = Store.recordOn(f, key);
-        if (r) mark = `<i class="mini-paw">${pawSVG(colorOf(r.by))}</i>`;
+        if (r) mark = `<i class="mini-paw">${pawMark(colorOf(r.by), "#fffdf8", 8)}</i>`;
         else cls.push("dim");
       }
       cells += `<button class="cal-cell ${cls.join(" ")}" data-day="${key}" type="button"><span>${d}</span>${mark}</button>`;
@@ -533,7 +629,7 @@ const App = (() => {
       const list = Store.logsOn(logView.day);
       below = `
         <div class="list-head"><b>${longDate(logView.day)}</b>${logView.day <= today ? `<button data-add="1" type="button">+ 기록 추가</button>` : ""}</div>
-        <div class="log-list">${list.length ? list.map((r) => logRowHTML(r, Store.task(r.taskId)?.title || "(지운 할 일)", r.later ? "나중에" : Store.timeText(r.at))).join("")
+        <div class="lcd-list">${list.length ? list.map((r) => logRowHTML(r, askOf(Store.task(r.taskId)) || "(지운 할 일)", r.later ? "나중에" : Store.timeText(r.at))).join("")
           : `<p class="empty">${logView.day > today ? "아직 안 온 날이에요" : "이날은 기록이 없어요"}</p>`}</div>`;
     } else {
       const t = Store.task(f);
@@ -541,28 +637,32 @@ const App = (() => {
       const avg = Store.averageGap(f);
       const list = Store.logsOfTask(f);
       below = `
-        <div class="summary">
-          <div><b>${escapeHtml(t.title)}</b><small>${avg ? `보통 ${avg}일마다 했어요` : "기록이 두 번 쌓이면 보통 며칠마다 했는지 알려 줘요"}</small></div>
+        <div class="lcd-summary">
+          <div><b>${escapeHtml(askOf(t))}</b><small>${avg ? `보통 ${avg}일마다 해 줬어` : "기록이 두 번 쌓이면 보통 며칠마다 했는지 알려 줘요"}</small></div>
           <div class="sum-n">${n === null ? `<b>–</b>` : n === 0 ? `<b class="word">오늘</b>` : `<b>${n}</b><small>일 전</small>`}</div>
         </div>
-        <div class="list-head"><b>${escapeHtml(t.title)} 기록</b><button data-add="1" type="button">+ ${logView.day <= today ? md(logView.day) : "오늘"} 기록 추가</button></div>
-        <div class="log-list">${list.length ? list.map((r) => logRowHTML(r, `${wdOf(r.dateKey)}요일${r.gapDays ? ` · ${r.gapDays}일 만에` : ""}`, md(r.dateKey))).join("")
+        <div class="list-head"><b>${escapeHtml(sayOf(t).replace(/!$/, ""))} 기록</b><button data-add="1" type="button">+ ${logView.day <= today ? md(logView.day) : "오늘"} 기록 추가</button></div>
+        <div class="lcd-list">${list.length ? list.map((r) => logRowHTML(r, `${wdOf(r.dateKey)}요일${r.gapDays ? ` · ${r.gapDays}일 만에` : ""}`, md(r.dateKey))).join("")
           : `<p class="empty">아직 기록이 없어요. 달력에서 날짜를 눌러 추가할 수 있어요.</p>`}</div>`;
     }
 
     $("#log-body").innerHTML = `
-      <div class="month-head"><button data-month="-1" type="button" aria-label="지난달">‹</button><b>${y}년 ${m}월</b><button data-month="1" type="button" aria-label="다음 달">›</button></div>
-      <div class="cal">
+      <div class="bezel"><div class="lcd cal-lcd">
+        <div class="month-head"><button data-month="-1" type="button" aria-label="지난달">&lt;</button><b>${y}.${String(m).padStart(2, "0")}</b><button data-month="1" type="button" aria-label="다음 달">&gt;</button></div>
         <div class="cal-wd">${WD.map((w, i) => `<span class="${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${w}</span>`).join("")}</div>
         <div class="cal-grid">${cells}</div>
-      </div>
-      ${below}`;
+      </div></div>
+      <div class="log-body-gap"></div>
+      <div class="bezel slim"><div class="lcd list-lcd">${below}</div></div>
+      <div class="dpad-row">
+        <div class="dpad"><button data-month="-1" type="button" aria-label="지난달">◂</button><button data-month="1" type="button" aria-label="다음 달">▸</button></div>
+      </div>`;
   }
 
   function logRowHTML(r, text, left) {
     return `<button class="log-row" data-rec="${r.id}" type="button">
       <span class="l-time">${left}</span><span class="l-task">${escapeHtml(text)}</span>
-      <span class="l-paw">${pawSVG(colorOf(r.by))}</span><span class="l-name">${nameOf(r.by)}</span></button>`;
+      <span class="l-paw">${pawMark(colorOf(r.by))}</span><span class="l-name">${nameOf(r.by)}</span></button>`;
   }
 
   // 기록 추가 (깜빡한 날) — taskId가 없으면 무슨 일인지도 골라요
@@ -572,13 +672,13 @@ const App = (() => {
     let chosen = taskId;
     const draw = () => {
       openSheet(`
-        <h3>${md(key)} ${wdOf(key)}요일 기록 추가</h3>
-        ${taskId ? `<p class="sheet-sub">${escapeHtml(Store.task(taskId).title)}</p>` : `
-          <p class="sheet-label">무슨 일?</p>
-          <div class="chips wrap">${chipsHTML(Store.tasks().map((t) => [t.id, t.title]), chosen)}</div>`}
-        <p class="sheet-label">누가 했어요?</p>
-        <div class="pick-row">${ROLES.map((r) => pickHTML(r)).join("")}</div>
-        <button class="btn btn-link" data-sheet="close" type="button">닫기</button>`);
+        ${sheetHead(`${md(key)} ${wdOf(key)}요일 기록 추가`, taskId ? escapeHtml(askOf(Store.task(taskId))) : "깜빡한 기록 넣기", null)}
+        ${taskId ? "" : `
+          <p class="sub-label">무슨 일?</p>
+          <div class="chips wrap">${chipsHTML(Store.tasks().map((t) => [t.id, sayOf(t)]), chosen)}</div>`}
+        <p class="printed">누가 해 줬어?</p>
+        <div class="fam-row">${ROLES.map((r) => pickHTML(r)).join("")}</div>
+        <button class="pill-key mint" data-sheet="close" type="button"><span>닫기</span></button>`);
     };
     draw();
     $("#sheet").onclick = (e) => {
@@ -607,11 +707,14 @@ const App = (() => {
     const { byPerson, byTask } = Store.countsBetween(from, to);
     const max = Math.max(1, ...ROLES.map((r) => byPerson[r]));
     const total = ROLES.reduce((s, r) => s + byPerson[r], 0);
+    // 막대 칸 수 = 가장 많이 한 사람을 10칸으로
     const big = ROLES.map((r) => {
-      const s = total ? Math.round(30 + 50 * byPerson[r] / max) : 44;
-      return `<div class="who-col"><div class="who-paw" style="--s:${s}px">${pawSVG(colorOf(r))}</div>
-        <p><b>${byPerson[r]}</b><small>번</small></p><span>${nameOf(r)}</span></div>`;
+      const on = total ? Math.round(10 * byPerson[r] / max) : 0;
+      const segs = Array.from({ length: 10 }, (_, i) => `<i class="${9 - i < on ? "" : "off"}"></i>`).join("");
+      return `<div class="who-col"><b class="cnt">${byPerson[r]}</b><span class="segs">${segs}</span>
+        <span class="who-name"><em>${pawMark(colorOf(r))}</em>${nameOf(r)}</span></div>`;
     }).join("");
+    const top = total ? [...ROLES].sort((a, b) => byPerson[b] - byPerson[a])[0] : null;
     // 할 일마다 막대 하나. 지운 할 일의 기록도 위 큰 숫자에 들어가 있으니 막대도 보여 줘요 (맨 아래)
     const order = Store.tasks().map((t) => t.id);
     const ids = Object.keys(byTask).sort((a, b) => {
@@ -620,25 +723,131 @@ const App = (() => {
     });
     const rows = ids.map((id) => {
       const t = Store.task(id);
-      const title = t ? t.title + (order.includes(id) ? "" : " (지운 일)") : "(지운 할 일)";
+      const title = t ? askOf(t) + (order.includes(id) ? "" : " (지운 일)") : "(지운 할 일)";
       const c = byTask[id];
       const sum = ROLES.reduce((s, r) => s + c[r], 0);
       // 숫자는 한 사람 이상인 사람만, 그 사람 색 점과 함께 (예: ● 2 ● 1)
-      const nums = ROLES.filter((r) => c[r]).map((r) => `<em><i style="background:${colorOf(r)}"></i>${c[r]}</em>`).join("");
-      return `<div class="who-row"><div class="who-top"><span>${escapeHtml(title)}</span><small class="who-nums">${nums}<b>${sum}번</b></small></div>
+      return `<div class="who-row"><div class="who-top"><span>${escapeHtml(title)}</span><small>${sum}번</small></div>
         <div class="who-bar">${ROLES.map((r) => c[r] ? `<i style="width:${(c[r] / sum) * 100}%;background:${colorOf(r)}"></i>` : "").join("")}</div></div>`;
     }).join("");
     $("#log-body").innerHTML = `
-      <p class="period">${md(from)} – ${md(to)}</p>
-      <div class="who-big">${big}</div>
-      <div class="who-card">${rows || `<p class="empty">이 기간엔 기록이 없어요</p>`}
-        ${rows ? `<div class="legend">${ROLES.map((r) => `<span><i style="background:${colorOf(r)}"></i>${nameOf(r)}</span>`).join("")}</div>` : ""}
-      </div>`;
+      <div class="bezel"><div class="lcd who-lcd">
+        <p class="period">${md(from)} – ${md(to)}</p>
+        ${top ? `<span class="crown">★ ${Net.iga(top)} 제일 많이 해 줬어!</span>` : ""}
+        <div class="who-chart">${big}</div>
+      </div></div>
+      <div class="log-body-gap"></div>
+      <div class="bezel slim"><div class="lcd who-rows">${rows || `<p class="empty">이 기간엔 기록이 없어요</p>`}</div></div>`;
+  }
+
+  // ======================================================
+  //  기록 칩 편집 — 꾹 누르면(0.45초) 편집 모드
+  //  편집 모드: 칩을 끌어서 순서 바꾸기 / × 눌러서 할 일 지우기 / 완료
+  // ======================================================
+  const chipEdit = { on: false, timer: null, start: null, drag: null, skipUntil: 0 };
+
+  function enterChipEdit() {
+    chipEdit.on = true;
+    if (navigator.vibrate) navigator.vibrate(15);
+    renderLog();
+  }
+  function exitChipEdit() {
+    chipEdit.on = false;
+    renderLog();
+  }
+
+  function onChipDown(e) {
+    if (screen !== "log" || logView.tab !== "when") return;
+    const chip = e.target.closest("[data-chip]");
+    if (!chip || chip.dataset.chip === "all") return;
+    if (chipEdit.on) {
+      if (e.target.closest("[data-del]")) return;   // × 는 그냥 누르기
+      return startChipDrag(chip, e);
+    }
+    // 꾹 누르기 시작 (손가락이 움직이면 = 스크롤이니까 취소)
+    chipEdit.start = { x: e.clientX, y: e.clientY };
+    clearTimeout(chipEdit.timer);
+    chipEdit.timer = setTimeout(() => {
+      chipEdit.timer = null;
+      chipEdit.skipUntil = Date.now() + 1500;   // 손을 뗄 때 생기는 클릭은 무시
+      enterChipEdit();
+    }, 450);
+  }
+
+  function startChipDrag(chip, e) {
+    e.preventDefault();
+    const r = chip.getBoundingClientRect();
+    const ghost = chip.cloneNode(true);
+    ghost.classList.add("chip-ghost");
+    ghost.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;margin:0;z-index:70;pointer-events:none;`;
+    document.body.appendChild(ghost);
+    chip.classList.add("chip-hole");
+    chipEdit.drag = { chip, ghost, id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, sx: e.clientX, sy: e.clientY, moved: false };
+    try { chip.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
+  }
+
+  function onChipMove(e) {
+    if (chipEdit.timer && chipEdit.start && Math.hypot(e.clientX - chipEdit.start.x, e.clientY - chipEdit.start.y) > 8) {
+      clearTimeout(chipEdit.timer);
+      chipEdit.timer = null;
+    }
+    const d = chipEdit.drag;
+    if (!d || e.pointerId !== d.id) return;
+    e.preventDefault();
+    if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4) d.moved = true;
+    d.ghost.style.left = e.clientX - d.dx + "px";
+    d.ghost.style.top = e.clientY - d.dy + "px";
+    // 손가락 아래 칩의 앞/뒤로 자리 옮기기
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const over = under && under.closest("#log-chips [data-chip]");
+    if (!over || over === d.chip) return;
+    const box = over.getBoundingClientRect();
+    const after = e.clientY > box.bottom ? true : e.clientY < box.top ? false : e.clientX > box.left + box.width / 2;
+    over.parentNode.insertBefore(d.chip, after ? over.nextSibling : over);
+  }
+
+  function onChipUp(e) {
+    clearTimeout(chipEdit.timer);
+    chipEdit.timer = null;
+    const d = chipEdit.drag;
+    if (!d || e.pointerId !== d.id) return;
+    d.ghost.remove();
+    d.chip.classList.remove("chip-hole");
+    chipEdit.drag = null;
+    if (!d.moved) return;
+    chipEdit.skipUntil = Date.now() + 300;
+    Store.reorderTasks($$("#log-chips [data-chip]").map((c) => c.dataset.chip));
+    renderLog();
+  }
+
+  // 할 일 지우기 (기록은 그대로 남아요)
+  function openDeleteTaskSheet(id) {
+    const t = Store.task(id);
+    if (!t) return;
+    openSheet(`
+      ${sheetHead(askOf(t), "목록에서 지울까? 지금까지 기록은 그대로 남아요", "idle")}
+      <button class="big-key red" data-act="del" type="button"><span>지우기</span></button>
+      <button class="pill-key mint" data-sheet="close" type="button"><span>취소</span></button>`);
+    $("#sheet").onclick = (e) => {
+      if (!e.target.closest("[data-act=del]")) return;
+      Store.removeTask(id);
+      if (logView.filter === id) logView.filter = "all";
+      closeSheet();
+      toast(`${sayOf(t).replace(/!$/, "")} 지웠어요`);
+      refresh();
+    };
   }
 
   function onLogClick(e) {
+    if (Date.now() < chipEdit.skipUntil && e.target.closest("#log-chips")) { chipEdit.skipUntil = 0; return; }
+    if (chipEdit.on && e.target.closest("#log-chips")) {
+      const del = e.target.closest("[data-del]");
+      if (del) return openDeleteTaskSheet(del.dataset.del);
+      if (e.target.closest("[data-edit-done]")) return exitChipEdit();
+      return; // 편집 중엔 칩을 눌러도 거르지 않아요
+    }
     const tab = e.target.closest("[data-tab]");
-    if (tab) { logView.tab = tab.dataset.tab; return renderLog(); }
+    if (tab) { chipEdit.on = false; logView.tab = tab.dataset.tab; return renderLog(); }
     const chip = e.target.closest("[data-chip]");
     if (chip) {
       if (logView.tab === "when") logView.filter = chip.dataset.chip;
@@ -689,22 +898,27 @@ const App = (() => {
 
   // ---------- 아래 고정 띠 + 방 설정 시트 ----------
   function renderRoomBar() {
+    // 맨 위 SYNC 불빛 = 서버 연결 상태
+    const led = $("#sync-led");
+    if (led) {
+      led.className = "led " + (Net.status === "online" ? (Net.connectionOk ? "on" : "wait")
+        : Net.status === "connecting" ? "wait" : Net.status === "failed" ? "bad" : "");
+    }
     const bar = $("#room-bar");
     if (!bar || screen !== "main") return;
-    if (Net.status === "connecting") { bar.textContent = "서버 연결 중…"; return; }
-    if (Net.status === "failed") { bar.textContent = "연결 실패 · 눌러서 다시 시도"; return; }
-    if (Net.status !== "online") { bar.textContent = "방에 들어가기"; return; }
-    const ps = Net.players();
-    const who = ROLES.map((r) => `<span class="who"><i class="${ps[r] ? "on" : ""}"></i>${nameOf(r)}</span>`).join("");
-    bar.innerHTML = `방 ${escapeHtml(Net.roomCode)} ${who}`;
+    const ps = Net.status === "online" ? Net.players() : {};
+    const leds = ROLES.map((r) => `<i style="${ps[r] ? `background:${colorOf(r)}` : ""}" title="${nameOf(r)}"></i>`).join("");
+    const label = Net.status === "connecting" ? "연결 중…" : Net.status === "failed" ? "다시 연결"
+      : Net.status !== "online" ? "방 들어가기" : "우리 집";
+    bar.innerHTML = `<span>${label}<span class="room-leds">${leds}</span></span>`;
   }
 
   function openRoomSheet() {
     if (Net.status === "failed") return location.reload();
     if (Net.status !== "online") {
-      openSheet(`<h3>방 연결</h3><p>${Net.status === "connecting" ? "연결하는 중이에요…" : "아직 방에 들어가지 않았어요."}</p>
-        <button class="btn btn-main" data-sheet="leave" type="button">방 코드 입력하기</button>
-        <button class="btn btn-link" data-sheet="close" type="button">닫기</button>`);
+      openSheet(`${sheetHead("우리 집 연결", Net.status === "connecting" ? "연결하는 중이에요…" : "아직 방에 들어가지 않았어요", "idle")}
+        <button class="big-key purple" data-sheet="leave" type="button"><span>방 코드 입력하기</span></button>
+        <button class="pill-key mint" data-sheet="close" type="button"><span>닫기</span></button>`);
       $("#sheet").onclick = (e) => { if (e.target.closest("[data-sheet=leave]")) Net.leaveRoom(); };
       return;
     }
@@ -712,20 +926,20 @@ const App = (() => {
     const conflict = Net.roleConflict();
     const ps = Net.players();
     openSheet(`
-      <h3>방 ${escapeHtml(Net.roomCode)}</h3>
-      <p>
-        나: <b>${role ? nameOf(role) : "아직 안 고름"}</b>${conflict ? " — 다른 폰이 같은 이름을 쓰고 있어요" : ""}<br>
-        ${ROLES.filter((r) => r !== role).map((r) => `${nameOf(r)} ${ps[r] ? "접속 중 ✅" : "없음"}`).join(" · ")}<br>
-        같은 방 코드로 들어온 사람끼리 결투할 수 있어요.
-      </p>
-      ${!role || conflict ? `<div class="role-row" style="margin-bottom:8px">${ROLES.map((r) =>
-        `<button class="role-btn" data-pick="${r}" type="button" ${Net.roleTakenByOther(r) ? "disabled" : ""}>${pawSVG(colorOf(r))}<span>${nameOf(r)}</span></button>`).join("")}</div>` : ""}
-      <button class="btn btn-ghost" data-practice="bubble" type="button">거품내기 혼자 연습</button>
-      <button class="btn btn-ghost" data-practice="jini" type="button">지니 잡기 혼자 연습</button>
-      <button class="btn btn-ghost" data-practice="call" type="button">지니 부르기 혼자 연습</button>
-      <button class="btn btn-ghost" data-practice="walk" type="button">서진이 산책시키기 혼자 연습</button>
-      <button class="btn btn-link" data-sheet="leave" type="button">방 / 사람 바꾸기</button>
-      <button class="btn btn-main" data-sheet="close" type="button">닫기</button>`);
+      ${sheetHead(`우리 집 · 방 ${Net.roomCode}`, `나: ${role ? nameOf(role) : "아직 안 고름"}${conflict ? " — 다른 폰이 같은 이름을 쓰고 있어요" : ""}`, "idle")}
+      <p class="printed">지금 접속 중</p>
+      <div class="fam-row">${ROLES.map((r) => famKeyHTML(r, { on: r === role || !!ps[r], display: true, note: r === role ? "나" : ps[r] ? "접속 중" : "없음", noteOk: r !== role && !!ps[r] })).join("")}</div>
+      ${!role || conflict ? `<p class="printed">나는 누구?</p><div class="fam-row">${ROLES.map((r) =>
+        famKeyHTML(r, { off: Net.roleTakenByOther(r), attrs: `data-pick="${r}"` })).join("")}</div>` : ""}
+      <p class="printed">혼자 연습</p>
+      <div class="practice-grid">
+        <button class="pill-key lilac small" data-practice="bubble" type="button"><span>거품내기</span></button>
+        <button class="pill-key lilac small" data-practice="jini" type="button"><span>지니 잡기</span></button>
+        <button class="pill-key lilac small" data-practice="call" type="button"><span>지니 부르기</span></button>
+        <button class="pill-key lilac small" data-practice="walk" type="button"><span>산책시키기</span></button>
+      </div>
+      <button class="text-btn" data-sheet="leave" type="button">방 / 사람 바꾸기</button>
+      <button class="pill-key mint" data-sheet="close" type="button"><span>닫기</span></button>`);
     $("#sheet").onclick = (e) => {
       const pick = e.target.closest("[data-pick]");
       if (pick) {
@@ -820,7 +1034,14 @@ const App = (() => {
     Net.enterRound(g.roundId); // 새 판이면 내 준비/점수 초기화, 새로고침이면 이어서
     closeSheet();
     showScreen("duel");
-    $$("[data-fill=task]").forEach((el) => { el.textContent = g.taskTitle || "돌봄"; });
+    fillDuelTask(g.taskId, g.taskTitle);
+  }
+
+  // 결투 화면 곳곳에 '무슨 일 대결인지' 채우기
+  function fillDuelTask(taskId, title, practice = false) {
+    const t = taskId && Store.task(taskId);
+    $$("[data-fill=task]").forEach((el) => { el.textContent = (t ? sayOf(t).replace(/!$/, "") : title) || "돌봄"; });
+    $$("[data-fill=duel]").forEach((el) => { el.textContent = practice ? "혼자 연습" : `${t ? askOf(t) : title || "돌봄"} 대결`; });
   }
 
   function leaveDuel() {
@@ -890,7 +1111,7 @@ const App = (() => {
   // ---------- 안내 + 준비 ----------
   function showIntro(def, practice) {
     showPanel("intro");
-    $("#intro-icon").textContent = def.icon;
+    $("#intro-icon").textContent = "GAME " + String(Math.max(1, GAMES.filter((x) => x.playable).indexOf(def) + 1)).padStart(2, "0");
     $("#intro-name").textContent = def.name;
     $("#intro-how").textContent = def.how;
     $("#intro-win").textContent = def.win;
@@ -901,6 +1122,7 @@ const App = (() => {
     $("#intro-sensor").textContent = inputHint(def);
     // 카메라 게임이면 무거운 ml5를 미리 불러 두기 (준비 버튼 누를 때 덜 기다리게)
     if (def.input === "camera") Cam.loadModel().catch(() => {});
+    $("#intro-vs").previousElementSibling.hidden = practice; // '준비 상태' 글씨
     if (practice) $("#intro-vs").innerHTML = "";
     else renderVs();
   }
@@ -945,13 +1167,12 @@ const App = (() => {
     const g = Net.game;
     const ps = Net.players();
     const parts = g.participants || [];
-    $("#intro-vs").classList.toggle("many", parts.length > 2);
-    $("#intro-vs").innerHTML = parts.map((r, i) => {
+    // 준비 완료 = 눌린 키 + 불빛
+    $("#intro-vs").innerHTML = parts.map((r) => {
       const p = ps[r];
       const ok = p && p.ready === g.roundId;
-      return `${i && parts.length === 2 ? '<span class="vs-x">VS</span>' : ""}
-        <div class="vs-player">${pawSVG(colorOf(r))}<span>${nameOf(r)}${r === Net.myRole() ? " (나)" : ""}</span>
-        <small class="${ok ? "ok" : ""}">${!p ? "연결 끊김…" : ok ? "준비 완료" : "준비 중"}</small></div>`;
+      return famKeyHTML(r, { on: !!ok, off: !p, display: true, noteOk: !!ok,
+        note: (!p ? "연결 끊김…" : ok ? "준비 완료" : "준비 중…") + (r === Net.myRole() ? " (나)" : "") });
     }).join("");
     const meReady = Net.me && Net.me.ready === g.roundId;
     $("#intro-ready").disabled = meReady;
@@ -1153,9 +1374,10 @@ const App = (() => {
   function renderHudScores() {
     if (!duel.game) return;
     const mine = duel.game.score();
+    const chip = (r) => `<em>${pawMark(colorOf(r))}</em>`;
     if (duel.practice) {
-      const c = colorOf(Net.myRole() || ROLES[0]);
-      $("#hud-scores").innerHTML = `<span class="hud-score me" style="color:${c}">${pawSVG(c)}<b style="color:var(--ink)">${mine}</b></span>`;
+      const r = Net.myRole() || ROLES[0];
+      $("#hud-scores").innerHTML = `<span class="hud-score me" style="--fam:${colorOf(r)}">${chip(r)}<span>나</span><b>${mine}</b></span>`;
       return;
     }
     const ps = Net.players();
@@ -1165,7 +1387,7 @@ const App = (() => {
       const isMe = r === my;
       const p = ps[r];
       const v = isMe ? mine : (p && p.scoreRound === round ? p.score : 0);
-      return `<span class="hud-score ${isMe ? "me" : ""}" style="color:${colorOf(r)}">${pawSVG(colorOf(r))}<b style="color:var(--ink)">${nameOf(r)} ${v}</b></span>`;
+      return `<span class="hud-score ${isMe ? "me" : ""}" style="--fam:${colorOf(r)}">${chip(r)}<span>${nameOf(r)}</span><b>${v}</b></span>`;
     }).join("");
   }
 
@@ -1178,28 +1400,30 @@ const App = (() => {
     showPanel("result");
 
     if (!r.tie) Store.applyDuelResult(r.roundId, r.taskId, r.loser);
+    $("#result-scores").parentElement.hidden = false;
     const gdef = gameById(r.gameId) || {};
     const unit = gdef.unit || "개";
     const parts = r.participants || Object.keys(r.scores);
     const ranking = r.ranking || [...parts].sort((a, b) => r.scores[b] - r.scores[a]);
     const low = Math.min(...parts.map((k) => r.scores[k]));
 
-    // 순위 막대: 1등부터, 꼴찌(들)는 빨간 글씨
+    // 순위 (LCD 막대 10칸): 1등부터, 꼴찌(들)는 점선 테두리
     const max = Math.max(1, ...parts.map((k) => r.scores[k]));
-    $("#result-scores").innerHTML = ranking.map((k, i) => `
-      <div class="result-row ${r.scores[k] === low ? "last" : ""}"><span class="rank">${i + 1}</span><span>${nameOf(k)}</span>
-      <div class="track"><i style="width:0;background:${colorOf(k)}" data-w="${(r.scores[k] / max) * 100}"></i></div>
-      <span>${r.scores[k]}${unit}</span></div>`).join("");
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      $$("#result-scores i").forEach((i) => { i.style.width = i.dataset.w + "%"; });
-    }));
+    $("#result-scores").innerHTML = ranking.map((k, i) => {
+      const on = Math.round(10 * r.scores[k] / max);
+      const segs = Array.from({ length: 10 }, (_, q) => `<i class="${q < on ? "" : "off"}" style="animation-delay:${q * 40}ms"></i>`).join("");
+      return `<div class="result-row ${r.scores[k] === low ? "last" : ""}"><span class="rank">${i + 1}</span><em>${pawMark(colorOf(k))}</em>
+        <span class="nm">${nameOf(k)}</span><span class="segs">${segs}</span><span class="val">${r.scores[k]}${unit}</span></div>`;
+    }).join("");
 
     const me = Net.myRole();
     if (r.tie) {
       const tied = r.tied && r.tied.length ? r.tied : parts;
       const everyone = tied.length === parts.length;
       $("#result-kicker").textContent = everyone ? (gdef.tieText || "점수가 똑같아요!") : `꼴찌가 ${tied.length}명이에요!`;
-      $("#result-paw").innerHTML = `<div class="paw-stack">${tied.map((k) => pawSVG(colorOf(k))).join("")}</div>`;
+      $("#result-big").textContent = "한 판 더!";
+      $("#result-paw").classList.add("many");
+      $("#result-paw").innerHTML = tied.map((k) => famKeyHTML(k, { on: true, display: true })).join("");
       $("#result-name").textContent = Net.names(tied);
       $("#result-name").style.color = "var(--ink)";
       $("#result-line").textContent = everyone ? "한 판 더 해야겠는데요?" : "꼴찌끼리 한 판 더!";
@@ -1209,14 +1433,17 @@ const App = (() => {
     } else {
       const loser = r.loser;
       const mine = me === loser;
-      $("#result-kicker").textContent = "오늘의 희생양은…";
-      $("#result-paw").innerHTML = pawSVG(colorOf(loser));
+      $("#result-kicker").textContent = "두구두구… 결과 발표";
+      $("#result-big").textContent = `${nameOf(loser)} 당첨!`;
+      $("#result-paw").classList.remove("many");
+      $("#result-paw").innerHTML = famKeyHTML(loser, { on: true, display: true });
       $("#result-name").textContent = nameOf(loser) + "!";
       $("#result-name").style.color = textColorOf(loser);
-      $("#result-line").textContent = `오늘 ${eunNeun(r.taskTitle)} ${nameOf(loser)} 담당!${mine ? " 🫠" : " 🎉"}`;
+      const rt = Store.task(r.taskId);
+      $("#result-line").textContent = `${rt ? askOf(rt) : r.taskTitle} → ${nameOf(loser)} 담당!${mine ? " (나…)" : ""}`;
       $("#result-again").hidden = true;
     }
-    $("#result-ok").textContent = "확인";
+    $("#result-ok").innerHTML = "<span>확인</span>";
   }
 
   function showPracticeResult(score) {
@@ -1224,12 +1451,15 @@ const App = (() => {
     duel.resultFor = "practice";
     const r = Net.myRole() || ROLES[0];
     $("#result-kicker").textContent = "연습 기록";
-    $("#result-paw").innerHTML = pawSVG(colorOf(r));
+    $("#result-big").textContent = "연습 끝!";
+    $("#result-paw").classList.remove("many");
+    $("#result-paw").innerHTML = famKeyHTML(r, { on: true, display: true });
     const def = duel.gameDef || {};
     $("#result-name").textContent = `${def.scoreLabel || ""} ${score}${def.unit || "개"}`;
     $("#result-name").style.color = textColorOf(r);
     $("#result-line").textContent = def.practiceLine || "";
     $("#result-scores").innerHTML = "";
+    $("#result-scores").parentElement.hidden = true; // 연습엔 순위 없음
     $("#result-again").hidden = false;
   }
 
@@ -1260,7 +1490,7 @@ const App = (() => {
     duel.resultFor = null;
     duel.gameDef = gameById(gameId);
     showScreen("duel");
-    $$("[data-fill=task]").forEach((el) => { el.textContent = "혼자 연습"; });
+    fillDuelTask(null, "혼자 연습", true);
     showIntro(duel.gameDef, true);
   }
 
@@ -1320,6 +1550,8 @@ const App = (() => {
 
     // 메인
     $("#today-card").onclick = () => openLog();
+    $("#log-key").onclick = () => openLog();
+    $("#memo-card").onclick = openMemoSheet;
     $("#daily-list").onclick = (e) => { const b = e.target.closest("[data-task]"); if (b) openTaskSheet(b.dataset.task); };
     $("#since-grid").onclick = (e) => { const b = e.target.closest("[data-task]"); if (b) openTaskSheet(b.dataset.task); };
     $("#upcoming").onclick = () => { const id = $("#upcoming").dataset.task; if (id) openTaskSheet(id); };
@@ -1329,6 +1561,11 @@ const App = (() => {
     // 기록
     $("#log-back").onclick = goMain;
     $("#screen-log").addEventListener("click", onLogClick);
+    $("#log-chips").addEventListener("pointerdown", onChipDown);
+    $("#log-chips").addEventListener("contextmenu", (e) => e.preventDefault()); // 꾹 누를 때 메뉴 안 뜨게
+    window.addEventListener("pointermove", onChipMove, { passive: false });
+    window.addEventListener("pointerup", onChipUp);
+    window.addEventListener("pointercancel", onChipUp);
 
     // 팝업 공통
     $("#sheet-backdrop").onclick = closeSheet;

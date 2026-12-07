@@ -14,6 +14,7 @@
      log         : { 기록id: 완료기록 | null }  누가 언제 했는지 (취소 = null)
      assignments : { 할일id: 담당 | null }      결투로 정해진 담당자
      applied     : { "r"+결투번호: true }       이미 반영한 결투
+     notes       : { memo: 메모 | null }        LCD 한 줄 메모 (가장 최근 것 하나만 보여요)
      각 칸에는 { v: 값, ts: 쓴 시각 } 이 들어가요.
 
    ■ 합치는 규칙
@@ -31,14 +32,14 @@ const Store = (() => {
   const KEY = "seojin_care_v3";
   const OLD_KEY = "seojin_care_v1";      // 예전(공유 전) 저장 데이터 → 자동으로 옮겨요
   const ROLES = Object.keys(CONFIG.PLAYERS);   // 사람 순서 = config.js PLAYERS 순서
-  const SECTIONS = ["tasks", "log", "assignments", "applied"];
+  const SECTIONS = ["tasks", "log", "assignments", "applied", "notes"];
   const DAY = 24 * 60 * 60 * 1000;
 
   // ---- 작은 도우미 ----
   const plain = (o) => JSON.parse(JSON.stringify(o ?? null)); // 공유 객체 → 일반 객체 (undefined 정리)
   // 고유 이름: 글자로 시작 (서버 경로에서 숫자로 시작하는 이름은 헷갈릴 수 있어요)
   const newId = (prefix) => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const emptyBook = () => ({ tasks: {}, log: {}, assignments: {}, applied: {} });
+  const emptyBook = () => ({ tasks: {}, log: {}, assignments: {}, applied: {}, notes: {} });
   const isEntry = (e) => !!e && typeof e === "object" && typeof e.ts === "number";
 
   // ---- 날짜 도우미 ----
@@ -507,6 +508,22 @@ const Store = (() => {
     return id;
   }
 
+  // LCD 한 줄 메모 — 가족 누구나 쓰고, 가장 최근에 쓴 것 하나만 보여요
+  function memo() { return (data.notes && data.notes.memo) || null; }
+  function setMemo(text, by) {
+    const t = String(text || "").trim().slice(0, 40);
+    write("notes", "memo", t ? { text: t, by, at: Date.now() } : null);
+  }
+
+  // 할 일 순서 바꾸기 — ids 순서대로 0, 1, 2… (메인 버튼 · 며칠 됐어? 칸 · 기록 칩 모두 이 순서)
+  function reorderTasks(ids) {
+    ids.forEach((id, i) => {
+      const t = data.tasks[id];
+      if (!t || t.removed || t.order === i) return;
+      write("tasks", id, { ...t, order: i });
+    });
+  }
+
   function removeTask(id) {
     const t = data.tasks[id];
     if (!t) return;
@@ -519,7 +536,7 @@ const Store = (() => {
     dateKey, keyToDate, addDays, gap, timeText,
     tasks, task, lastDone, recordOn, recordsOn, since, daysSince, dailyItems, sinceTasks, upcomingOnce, assignment, weekCounts,
     logsOn, logsOfTask, averageGap, dayProgress, countsBetween,
-    complete, undo, reassign, applyDuelResult, addTask, removeTask, myRole,
+    complete, undo, reassign, applyDuelResult, addTask, removeTask, reorderTasks, myRole, memo, setMemo,
     attach, pull, startCloud,
     cloudOn: () => cloud.on,
     cloudConnected: () => cloud.on && cloud.connected,

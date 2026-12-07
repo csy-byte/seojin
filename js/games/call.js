@@ -112,7 +112,9 @@ const CallGame = {
         u = Math.min(p.width / 412, p.height / 860);
         // 점수 배지 아래 + 안내 문구 한 줄 자리(34px)를 비워 둬요
         const sc = document.querySelector("#hud-scores");
-        const top = sc ? sc.getBoundingClientRect().bottom - stage.getBoundingClientRect().top : 200;
+        let top = sc ? sc.getBoundingClientRect().bottom - stage.getBoundingClientRect().top : 200;
+        // 점수 줄이 게임 화면 밖(아래)에 있으면 위쪽을 비울 필요 없어요 (팝 토이 디자인)
+        if (top < 0 || top > p.height * 0.4) top = 0;
         const barTop = Math.max(top + 44 * u, 110 * u);
         const barH = 86 * u;
         const labelY = barTop + barH + 20 * u;
