@@ -1,9 +1,12 @@
 /* =========================================================
-   camera.js — 카메라 + ml5 bodyPose(몸 동작 인식)
+   camera.js — 카메라 + ml5 동작 인식 (몸: bodyPose / 손: handPose)
    ---------------------------------------------------------
-   1) request()   카메라 켜기 (버튼 누를 때 부르기 → 허용 팝업)
-   2) loadModel() ml5와 MoveNet 모델 불러오기 (처음엔 몇 초 걸림)
-   3) startDetect() 이후로는 point("left_wrist") 처럼 관절 좌표를 꺼내 쓰면 돼요
+   1) request()          카메라 켜기 (버튼 누를 때 부르기 → 허용 팝업)
+   2) loadModel(종류)    ml5와 모델 불러오기 (처음엔 몇 초 걸림)
+                         "body" = MoveNet 몸 관절 (산책시키기) / "hand" = 손 21점 (지니 잡기)
+   3) startDetect(종류)  이후로는
+                         몸: point("left_shoulder") 처럼 관절 좌표
+                         손: hands → [{ palm: 손바닥 가운데, size: 손 크기 }, …]
 
    ※ ml5는 무거워서(수 MB) 카메라 게임을 할 때만 불러와요.
    ※ 티처블 머신(분류)은 "팔 벌림/모음"은 알아도 "화면 어디서" 모았는지는 몰라요.
@@ -22,12 +25,17 @@ const Cam = (() => {
 
   let video = null;        // 카메라 화면이 흐르는 <video> (화면에는 안 붙이고 캔버스에 그려요)
   let stream = null;
-  let bodyPose = null;
-  let modelLoaded = false;
-  let modelPromise = null;
+  // 모델은 종류별로 따로 (처음 쓸 때 한 번만 불러와요)
+  const models = {
+    body: { model: null, loaded: false, promise: null },
+    hand: { model: null, loaded: false, promise: null },
+  };
+  let kind = "body";       // 지금 인식하는 종류
   let detecting = false;
   let pose = null;         // 가장 최근에 찾은 몸 1명
   let poseAt = 0;
+  let hands = [];          // 가장 최근에 찾은 손들 [{ palm, size, keypoints, confidence }]
+  let handsAt = 0;
   let lastResult = null;   // 이번 페이지에서 카메라를 요청해 봤는지 (null = 아직)
 
   // <script>를 나중에 붙여서 ml5 불러오기
@@ -106,23 +114,47 @@ const Cam = (() => {
     return (backend = tf.getBackend());
   }
 
-  // 여러 번 불러도 한 번만 불러와요
-  function loadModel() {
-    if (!modelPromise) {
-      modelPromise = (async () => {
+  // 여러 번 불러도 한 번만 불러와요 (종류별로)
+  let backendPromise = null;
+  function loadModel(which = "body") {
+    kind = which;
+    const m = models[which];
+    if (!m.promise) {
+      m.promise = (async () => {
         await loadScript(ML5_URL);
-        await pickBackend();
-        // ⚠️ 페이지에 p5가 있으면 ml5.bodyPose()는 모델이 아니라 Promise(나중에 줄게)를 돌려줘요
+        if (!backendPromise) backendPromise = pickBackend();
+        await backendPromise;
+        // ⚠️ 페이지에 p5가 있으면 ml5.bodyPose()/handPose()는 모델이 아니라 Promise(나중에 줄게)를 돌려줘요
         //    → await로 진짜 모델을 받아야 해요
-        bodyPose = await ml5.bodyPose("MoveNet", { modelType: "SINGLEPOSE_LIGHTNING" });
-        await bodyPose.ready;
-        modelLoaded = true;
+        if (which === "hand") {
+          // 손 2개까지, 가벼운 버전 (폰에서 빠르게)
+          m.model = await ml5.handPose({ maxHands: 2, modelType: "lite", runtime: "tfjs" });
+        } else {
+          m.model = await ml5.bodyPose("MoveNet", { modelType: "SINGLEPOSE_LIGHTNING" });
+        }
+        await m.model.ready;
+        m.loaded = true;
       })().catch((err) => {
-        modelPromise = null; // 실패하면 다음에 다시 시도
+        m.promise = null; // 실패하면 다음에 다시 시도
         throw err;
       });
     }
-    return modelPromise;
+    return m.promise;
+  }
+
+  // 손 하나 → 손바닥 가운데 + 손 크기
+  // 손바닥 가운데 = 손목 + 손가락 뿌리 4개(검지~새끼)의 평균
+  // 손 크기 = 손목 ~ 가운데손가락 뿌리 길이 (멀리 있으면 작아져요 → 판정 기준으로 써요)
+  const PALM = ["wrist", "index_finger_mcp", "middle_finger_mcp", "ring_finger_mcp", "pinky_finger_mcp"];
+  function palmOf(h) {
+    const by = {};
+    for (const kp of h.keypoints) by[kp.name] = kp;
+    const pts = PALM.map((n) => by[n]).filter(Boolean);
+    if (pts.length < 3) return null;
+    const palm = { x: pts.reduce((a, q) => a + q.x, 0) / pts.length, y: pts.reduce((a, q) => a + q.y, 0) / pts.length };
+    const w = by.wrist, m = by.middle_finger_mcp;
+    const size = w && m ? Math.hypot(w.x - m.x, w.y - m.y) : 0;
+    return { palm, size, keypoints: h.keypoints, confidence: h.confidence != null ? h.confidence : h.score };
   }
 
   // ---------- 인식 반복 ----------
@@ -143,12 +175,23 @@ const Cam = (() => {
         if (frame.width !== fw || frame.height !== fh) { frame.width = fw; frame.height = fh; }
         fctx.drawImage(video, 0, 0, fw, fh);
         try {
-          const results = await bodyPose.detect(frame);
-          const p = results && results[0] ? results[0] : null;
-          // 캔버스 좌표 → 카메라 영상 좌표로 되돌리기
-          if (p && p.keypoints) for (const kp of p.keypoints) { kp.x /= k; kp.y /= k; }
-          pose = p;
-          poseAt = performance.now();
+          const m = models[kind];
+          if (!m.loaded) { await new Promise((r) => setTimeout(r, 100)); continue; }
+          const results = await m.model.detect(frame);
+          if (kind === "hand") {
+            // 캔버스 좌표 → 카메라 영상 좌표로 되돌리고, 손바닥 가운데 계산
+            hands = (results || []).map((h) => {
+              for (const kp of h.keypoints) { kp.x /= k; kp.y /= k; }
+              return palmOf(h);
+            }).filter(Boolean);
+            handsAt = performance.now();
+          } else {
+            const p = results && results[0] ? results[0] : null;
+            // 캔버스 좌표 → 카메라 영상 좌표로 되돌리기
+            if (p && p.keypoints) for (const kp of p.keypoints) { kp.x /= k; kp.y /= k; }
+            pose = p;
+            poseAt = performance.now();
+          }
           lastError = null;
         } catch (err) {
           lastError = err;
@@ -160,8 +203,9 @@ const Cam = (() => {
     }
   }
 
-  function startDetect() {
-    if (detecting || !modelLoaded || !video || !stream) return;
+  function startDetect(which) {
+    if (which) kind = which;   // 종류를 바꾸면 돌고 있는 반복도 다음 바퀴부터 그 모델로
+    if (detecting || !models[kind].loaded || !video || !stream) return;
     detecting = true;
     loop();
   }
@@ -169,6 +213,7 @@ const Cam = (() => {
   function stopDetect() {
     detecting = false; // loop가 다음 바퀴에서 멈춰요
     pose = null;
+    hands = [];
   }
 
   // 카메라 끄기 (결투 화면에서 나갈 때)
@@ -211,10 +256,13 @@ const Cam = (() => {
     get hasPose() { return !!pose; },
     get video() { return video; },
     get lastResult() { return lastResult; },
-    // 카메라도 켜졌고 모델도 준비됨
-    get ready() { return !!(stream && stream.active && modelLoaded); },
-    get modelReady() { return modelLoaded; },
+    // 카메라도 켜졌고 지금 종류의 모델도 준비됨
+    get ready() { return !!(stream && stream.active && models[kind].loaded); },
+    get modelReady() { return models[kind].loaded; },
     // 1초 안에 인식 결과가 들어왔는지
     get poseFresh() { return performance.now() - poseAt < 1000; },
+    // 손 (지니 잡기): 손바닥 가운데 · 손 크기 — 좌표는 '카메라 영상' 기준 (거울 반전 전)
+    get hands() { return hands; },
+    get handsFresh() { return performance.now() - handsAt < 1000; },
   };
 })();
