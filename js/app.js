@@ -1178,7 +1178,7 @@ const App = (() => {
     $("#intro-cancel").textContent = practice ? "그만하기" : "결투 취소";
     $("#intro-sensor").textContent = inputHint(def);
     // 카메라 게임이면 무거운 ml5를 미리 불러 두기 (준비 버튼 누를 때 덜 기다리게)
-    if (def.input === "camera") Cam.loadModel(def.model || "body").catch(() => {});
+    if (def.input === "camera") Cam.loadModel().catch(() => {});
     $("#intro-vs").previousElementSibling.hidden = practice; // '준비 상태' 글씨
     if (practice) $("#intro-vs").innerHTML = "";
     else renderVs();
@@ -1305,9 +1305,8 @@ const App = (() => {
     btn.textContent = "동작 인식 불러오는 중…";
     note.textContent = "처음엔 10초 정도 걸릴 수 있어요";
     try {
-      const kind = (duel.gameDef && duel.gameDef.model) || "body";   // 손(지니 잡기) / 몸(산책시키기)
-      await Cam.loadModel(kind);
-      Cam.startDetect(kind); // 미리 돌려 두면 게임 시작하자마자 인식돼요
+      await Cam.loadModel();
+      Cam.startDetect(); // 미리 돌려 두면 게임 시작하자마자 인식돼요
       note.textContent = (duel.gameDef && duel.gameDef.camReadyNote) || "카메라 준비 완료 👌 폰을 세워 두고 상체가 다 보이게 한 걸음 뒤로!";
       btn.textContent = label;
       return true;
@@ -1566,8 +1565,7 @@ const App = (() => {
       const fbText = camFallback(duel.gameDef).text;
       if (res !== "granted") return toast("카메라를 못 켰어요 · " + fbText);
       toast("동작 인식 불러오는 중…");
-      const kind = duel.gameDef.model || "body";
-      try { await Cam.loadModel(kind); Cam.startDetect(kind); }
+      try { await Cam.loadModel(); Cam.startDetect(); }
       catch (e) { toast("동작 인식을 못 불러왔어요 · " + fbText); }
       return;
     }

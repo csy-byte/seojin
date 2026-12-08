@@ -1,10 +1,9 @@
 /* =========================================================
-   games/jini.js — 미니게임: 날뛰는 지니 잡기 (p5.js + ml5 handPose 손 인식)
+   games/jini.js — 미니게임: 날뛰는 지니 잡기 (p5.js + ml5 bodyPose)
    ---------------------------------------------------------
-   손 위치 = 손바닥 가운데. 몸이 다 안 나와도 두 손만 보이면 돼요
-   1) 박수 치기 전처럼 두 손을 벌리면 → '그물 준비' 상태 (두 손 사이에 노란 선)
+   손 위치 = 손바닥 가운데 (몸 모델엔 손바닥 점이 없어서, 팔꿈치→손목 방향으로 조금 더 나간 곳으로 계산)
+   1) 박수 치기 전처럼 손을 벌리면 (어깨너비쯤) → '그물 준비' 상태 (두 손 사이에 노란 선)
    2) 지니 위에서 짝! 두 손을 모으면 → 손이 만난 자리에 지니가 있으면 포획 +1
-      (박수 칠 때 두 손이 겹쳐서 하나로 보이거나 사라져도, 직전에 가까워지던 중이면 짝으로 쳐요)
    3) 잡을수록 지니가 빨라져요
    점수 = 잡은 횟수
 
@@ -38,9 +37,8 @@ const JiniGame = {
 
     // 손 상태
     const hands = { l: null, r: null, seen: false, seenAt: 0 };
-    let handSize = 0;         // 손 크기 (화면 px) → 거리와 상관없이 '벌림/모음'을 판단하는 기준
-    let armed = false;        // 손을 벌린 상태인지
-    let lastPair = null;      // 두 손이 마지막으로 같이 보였을 때 { mid, d, at } (겹쳐서 사라질 때 짝 판정용)
+    let shoulderW = 0;        // 어깨너비 (화면 px) → 거리와 상관없이 '벌림/모음'을 판단하는 기준
+    let armed = false;        // 팔을 벌린 상태인지
     let lastCloseAt = 0;
 
     // 지니
@@ -199,80 +197,94 @@ const JiniGame = {
       const smooth = (prev, cur) => (prev ? { x: prev.x + (cur.x - prev.x) * 0.5, y: prev.y + (cur.y - prev.y) * 0.5 } : cur);
 
       function readHands(vr) {
-        if (!Cam.handsFresh) { hands.seen = false; return; }
-        const now = p.millis();
-        const list = Cam.hands
-          .filter((h) => h.confidence == null || h.confidence >= C.MIN_CONFIDENCE)
-          .map((h) => ({ c: toCanvas(h.palm, vr), size: h.size * vr.s }));
-        for (const h of list) if (h.size > 3) handSize = handSize ? handSize * 0.85 + h.size * 0.15 : h.size;
-        const base = handSize || p.width * 0.1;
+        if (!Cam.poseFresh) { hands.seen = false; return; }
+        const conf = C.MIN_CONFIDENCE;
+        const ls = Cam.point("left_shoulder", conf), rs = Cam.point("right_shoulder", conf);
+        if (ls && rs) {
+          const sw = dist(ls, rs) * vr.s;
+          if (sw > 5) shoulderW = shoulderW ? shoulderW * 0.85 + sw * 0.15 : sw;
+        }
+        const base = shoulderW || p.width * 0.3;
+        const lw = Cam.point("left_wrist", conf), rw = Cam.point("right_wrist", conf);
 
-        // 짝! (손이 만난 자리에서 포획 시도)
-        const clap = (x, y) => {
-          if (now - lastCloseAt < C.COOLDOWN_MS) return;
+        if (!lw || !rw) {
+          hands.seen = false;
+          // 팔을 크게 벌리면 손목이 화면 밖으로 나가기도 해요 → 팔꿈치가 멀리 벌어져 있으면 '벌림'으로 인정
+          const le = Cam.point("left_elbow", conf), re = Cam.point("right_elbow", conf);
+          if (le && re && dist(le, re) * vr.s > base * C.ELBOW_OPEN_RATIO) armed = true;
+          return;
+        }
+        // 손바닥 가운데 = 손목에서 아래팔 방향으로 PALM_REACH만큼 더 (팔꿈치가 안 보이면 손목 그대로)
+        const palm = (w, side) => {
+          const e = Cam.point(side + "_elbow", conf);
+          const k = C.PALM_REACH || 0;
+          return e ? { x: w.x + (w.x - e.x) * k, y: w.y + (w.y - e.y) * k } : w;
+        };
+        const a = toCanvas(palm(lw, "left"), vr), b = toCanvas(palm(rw, "right"), vr);
+        hands.l = smooth(hands.l, a);
+        hands.r = smooth(hands.r, b);
+        hands.seen = true;
+        hands.seenAt = p.millis();
+
+        const d = dist(a, b); // 판정은 부드럽게 하기 전 값으로 (반응 빠르게)
+        const now = p.millis();
+        if (!armed && d > base * C.OPEN_RATIO) {
+          armed = true;
+        } else if (armed && d < base * C.CLOSE_RATIO && now - lastCloseAt > C.COOLDOWN_MS) {
           armed = false;
           lastCloseAt = now;
-          lastPair = null;
-          catchAt(x, y);
-        };
-        // 두 손이 겹쳐서 안 보이게 된 경우: 직전에 가까워지던 중이었으면 짝
-        const mergedClap = () => {
-          if (armed && lastPair && now - lastPair.at < C.MERGE_MS && lastPair.d < base * C.MERGE_RATIO) clap(lastPair.mid.x, lastPair.mid.y);
-        };
-
-        if (list.length >= 2) {
-          // 화면 왼쪽 손 / 오른쪽 손
-          const [A, B] = list.slice(0, 2).sort((m, n) => m.c.x - n.c.x);
-          const a = A.c, b = B.c;
-          hands.l = smooth(hands.l, a);
-          hands.r = smooth(hands.r, b);
-          hands.seen = true;
-          hands.two = true;
-          hands.seenAt = now;
-          const d = Math.hypot(a.x - b.x, a.y - b.y); // 판정은 부드럽게 하기 전 값으로 (반응 빠르게)
-          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-          if (!armed && d > base * C.OPEN_RATIO) armed = true;
-          else if (armed && d < base * C.CLOSE_RATIO) clap(mid.x, mid.y);
-          lastPair = { mid, d, at: now };
-        } else if (list.length === 1) {
-          mergedClap();
-          hands.l = smooth(hands.two ? null : hands.l, list[0].c);
-          hands.r = null;
-          hands.seen = true;
-          hands.two = false;
-          hands.seenAt = now;
-        } else {
-          mergedClap();
-          hands.seen = false;
-          hands.two = false;
+          catchAt((a.x + b.x) / 2, (a.y + b.y) / 2); // 두 손이 만난 자리
         }
       }
 
       function updateHint() {
         if (!running) return setHint("");
         if (mode === "touch") return setHint("카메라 없음 · 지니를 직접 눌러서 잡기");
-        if (!hands.seen && p.millis() - hands.seenAt > 900 && !armed) {
+        if (p.millis() - hands.seenAt > 900 && !armed) {
           // 왜 안 되는지 구체적으로 알려 주기
-          if (!Cam.handsFresh) return setHint("손 인식 준비 중…");
-          return setHint("손이 안 보여요 · 두 손바닥을 화면에 보여 줘요");
+          if (!Cam.poseFresh) return setHint("동작 인식 준비 중…");
+          if (!Cam.hasPose) return setHint("몸이 안 보여요 · 한 걸음 뒤로!");
+          return setHint("손목이 화면 밖이에요 · 손을 화면 안에 보이게!");
         }
-        if (hands.seen && !hands.two && !armed) return setHint("두 손 다 보이게!");
         if (armed) return setHint("지니 위에서 짝! 👏");
-        setHint("두 손을 살짝 벌려요");
+        setHint("손을 살짝 벌려요");
       }
 
-      // ---------- 손 관절 보기 (인식이 잘 되는지 확인용, SHOW_SKELETON: true일 때만) ----------
+      // ---------- 뼈대 보기 (인식이 잘 되는지 확인용) ----------
+      // 점이 진할수록 모델이 확신하는 관절. 손목은 크게 표시
+      const BONES = [
+        ["left_shoulder", "right_shoulder"], ["left_shoulder", "left_elbow"], ["left_elbow", "left_wrist"],
+        ["right_shoulder", "right_elbow"], ["right_elbow", "right_wrist"],
+        ["left_shoulder", "left_hip"], ["right_shoulder", "right_hip"], ["left_hip", "right_hip"],
+      ];
       // 주소 뒤에 ?debug 를 붙여도 보여요 (폰에서 인식 확인용: …/index.html?debug)
       const SHOW_DEBUG = C.SHOW_SKELETON || /[?&]debug/.test(location.search);
       function drawSkeleton(vr) {
         if (!SHOW_DEBUG) return;
-        // 왼쪽 위: 계산 장치 · 지금 찾은 손 개수 (아래 안내 띠에 안 가리게 위쪽에)
+        // 왼쪽 위: 어떤 계산 장치로 인식 중인지 (아래 안내 띠에 안 가리게 위쪽에)
         p.noStroke(); p.fill(53, 5, 5, 200); p.textAlign(p.LEFT, p.TOP); p.textSize(13 * u); p.textFont("Pretendard");
-        p.text(`손 인식: ${Cam.backend || "-"} · ${Cam.handsFresh ? Cam.hands.length + "개" : "결과 없음"}${Cam.lastError ? " · 오류" : ""}`, 10 * u, 10 * u);
-        if (!Cam.handsFresh) return;
-        for (const h of Cam.hands) {
-          for (const k of h.keypoints) { const q = toCanvas(k, vr); p.fill(255, 255, 255, 200); p.circle(q.x, q.y, 6 * u); }
-          const c = toCanvas(h.palm, vr); p.fill(53, 5, 5, 200); p.circle(c.x, c.y, 10 * u);
+        p.text(`인식: ${Cam.backend || "-"}${Cam.poseFresh ? "" : " · 몸 못 찾음"}${Cam.lastError ? " · 오류" : ""}`, 10 * u, 10 * u);
+        if (!Cam.poseFresh) return;
+        const kps = Cam.keypoints;
+        const byName = {};
+        for (const k of kps) byName[k.name] = k;
+        const conf = (k) => (k.confidence != null ? k.confidence : k.score) || 0;
+        p.strokeWeight(3 * u);
+        for (const [a, b] of BONES) {
+          const A = byName[a], B = byName[b];
+          if (!A || !B || conf(A) < 0.15 || conf(B) < 0.15) continue;
+          const pa = toCanvas(A, vr), pb = toCanvas(B, vr);
+          p.stroke(255, 255, 255, 200 * Math.min(conf(A), conf(B)) + 55);
+          p.line(pa.x, pa.y, pb.x, pb.y);
+        }
+        p.noStroke();
+        for (const k of kps) {
+          const c = conf(k);
+          if (c < 0.15) continue;
+          const pt = toCanvas(k, vr);
+          const wrist = k.name.endsWith("wrist");
+          p.fill(wrist ? 255 : 53, wrist ? 162 : 5, wrist ? 105 : 5, 255 * c);
+          p.circle(pt.x, pt.y, (wrist ? 14 : 8) * u);
         }
       }
 
@@ -281,7 +293,7 @@ const JiniGame = {
         if (!hands.seen) return;
         const ctx = p.drawingContext;
         const { l, r } = hands;
-        if (armed && l && r) {
+        if (armed) {
           // 그물: 두 손 사이 점선 + 가운데 조준점 (여기서 모으면 잡혀요)
           ctx.save();
           ctx.setLineDash([10 * u, 8 * u]);
@@ -296,7 +308,6 @@ const JiniGame = {
           p.line(mx, my - R() * 0.3, mx, my + R() * 0.3);
         }
         for (const h of [l, r]) {
-          if (!h) continue;
           p.stroke(255); p.strokeWeight(3 * u);
           p.fill(myColor);
           p.circle(h.x, h.y, 34 * u);
@@ -456,7 +467,7 @@ const JiniGame = {
 
         // 조작 방법 정하기 (카메라 → 안 되면 터치)
         if (camOn) {
-          if (mode !== "camera") { mode = "camera"; Cam.startDetect("hand"); }
+          if (mode !== "camera") { mode = "camera"; Cam.startDetect(); }
         } else {
           mode = C.ALLOW_TOUCH_FALLBACK ? "touch" : "camera";
         }
@@ -478,7 +489,7 @@ const JiniGame = {
 
     // ---------- 바깥(app.js)에서 쓰는 기능 ----------
     return {
-      start() { running = true; armed = false; lastPair = null; },
+      start() { running = true; armed = false; },
       stop() { running = false; setHint(""); },
       score() { return score; },
       setScore(n) { score = n; }, // 새로고침 후 이어 하기

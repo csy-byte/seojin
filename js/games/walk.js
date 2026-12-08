@@ -600,7 +600,7 @@ const WalkGame = {
         const dtSec = Math.min(0.05, p.deltaTime / 1000);
         const camOn = Cam.ready && Cam.video && Cam.video.videoWidth > 0;
         if (camOn) {
-          if (mode !== "camera") { mode = "camera"; Cam.startDetect("body"); }
+          if (mode !== "camera") { mode = "camera"; Cam.startDetect(); }
         } else {
           mode = C.ALLOW_TOUCH_FALLBACK ? "touch" : "camera";
         }
