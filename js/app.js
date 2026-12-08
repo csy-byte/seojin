@@ -116,6 +116,8 @@ const App = (() => {
   const DEF = Object.fromEntries((CONFIG.DEFAULT_TASKS || []).map((t) => [t.id, t]));
   const sayOf = (t) => (t && (t.say || (DEF[t.id] && DEF[t.id].say) || t.title)) || "";   // 버튼에 적는 짧은 말
   const askOf = (t) => (t && (t.ask || (DEF[t.id] && DEF[t.id].ask) || t.title)) || "";   // 지니 말투
+  // 재촉 말투: config.js의 nag, 없으면(직접 추가한 일) "빨리 ○○!!"
+  const nagOf = (t) => (t && (t.nag || (DEF[t.id] && DEF[t.id].nag) || `빨리 ${askOf(t).replace(/[!~.\s]+$/, "")}!!`)) || "";
   const rgbOf = (hex) => { const h = hex.replace("#", ""); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); };
   const lumOf = (hex) => { const [r, g, b] = rgbOf(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
   const darken = (hex, t) => "#" + rgbOf(hex).map((v) => Math.round(v * (1 - t)).toString(16).padStart(2, "0")).join("");
@@ -207,6 +209,9 @@ const App = (() => {
   function goMain() {
     showScreen("main");
     renderMain();
+    // 다른 화면에 있는 동안 받은 재촉이 있으면 메인에 돌아왔을 때 말풍선으로
+    if (pendingNag && Date.now() - pendingNag.at < NAG_FRESH) showBubble(pendingNag.text, 6000);
+    pendingNag = null;
   }
 
   function renderMain() {
@@ -559,6 +564,58 @@ const App = (() => {
       if (act === "clear") { Store.setMemo("", Store.myRole()); closeSheet(); toast("메모 지웠어요"); refresh(); }
     };
     setTimeout(() => $("#memo-input").focus(), 250);
+  }
+
+  // ======================================================
+  //  재촉하기 — 지니를 누르면 머리 위에 말풍선 ("빨리 약줘!!")
+  //  - 오늘 아직 안 한 일 중에서 골라요 (누를 때마다 다음 일로)
+  //  - 나 빼고 가족 폰에도 같은 말풍선 + 진동 + 알림이 떠요 (횟수 제한 없음)
+  // ======================================================
+  const NAG_SEEN = "seojin_nag_seen";   // 이 폰에서 이미 보여 준 재촉 (새로고침해도 다시 안 뜨게)
+  const NAG_FRESH = 10 * 60 * 1000;     // 10분 넘은 재촉은 조용히 넘겨요
+  let bubbleTimer = null;
+  let nagTurn = 0;
+  let nagLock = 0;                      // 연타 방지
+  let pendingNag = null;                // 메인이 아닐 때 받은 재촉
+
+  function showBubble(text, ms = 3500) {
+    const b = $("#jini-bubble"), lcd = $(".main-lcd"), img = $("#lcd-jini");
+    if (!b || !lcd || !img) return;
+    b.textContent = text;
+    b.hidden = false;
+    b.style.animation = "none"; void b.offsetWidth; b.style.animation = "";   // 누를 때마다 톡 다시 튀어나오게
+    lcd.classList.add("nagging");
+    img.classList.remove("hop"); void img.offsetWidth; img.classList.add("hop");
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => { b.hidden = true; lcd.classList.remove("nagging"); }, ms);
+  }
+
+  function onJiniTap() {
+    if (Date.now() < nagLock) return;
+    nagLock = Date.now() + 700;
+    if (navigator.vibrate) navigator.vibrate(20);
+    const left = Store.dailyItems().filter((it) => !it.record);
+    if (!left.length) { showBubble("다 해줬어! 고마워 멍!"); return; }   // 재촉할 게 없으면 고마워하기만
+    const t = left[nagTurn++ % left.length].task;
+    const text = nagOf(t);
+    Store.sendNag(text, t.id, Store.myRole());
+    showBubble(text);
+    toast("가족 폰에 재촉했어요", 1600);
+  }
+
+  // 다른 폰에서 온 재촉 확인 (기록이 바뀔 때마다)
+  function checkNag() {
+    const n = Store.nag();
+    if (!n || !n.id || n.by === Store.myRole()) return;
+    let seen = null;
+    try { seen = localStorage.getItem(NAG_SEEN); } catch (e) { /* 저장 막힘 */ }
+    if (seen === n.id) return;
+    try { localStorage.setItem(NAG_SEEN, n.id); } catch (e) { /* 저장 막힘 */ }
+    if (Date.now() - n.at > NAG_FRESH) return;
+    if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+    toast(`${Net.iga(n.by)} 재촉해요: ${n.text}`, 3500);
+    if (screen === "main") showBubble(n.text, 6000);
+    else pendingNag = n;
   }
 
   // ======================================================
@@ -1552,6 +1609,8 @@ const App = (() => {
     $("#today-card").onclick = () => openLog();
     $("#log-key").onclick = () => openLog();
     $("#memo-card").onclick = openMemoSheet;
+    $("#lcd-jini").onclick = onJiniTap;   // 지니 누르면 재촉
+    $("#lcd-jini").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onJiniTap(); } });
     $("#daily-list").onclick = (e) => { const b = e.target.closest("[data-task]"); if (b) openTaskSheet(b.dataset.task); };
     $("#since-grid").onclick = (e) => { const b = e.target.closest("[data-task]"); if (b) openTaskSheet(b.dataset.task); };
     $("#upcoming").onclick = () => { const id = $("#upcoming").dataset.task; if (id) openTaskSheet(id); };
@@ -1583,6 +1642,7 @@ const App = (() => {
     // 돌봄 기록이 바뀌면(다른 폰에서 체크/취소/추가) 화면 다시 그리기
     Store.onChange((added) => {
       refresh();
+      checkNag();   // 다른 폰에서 재촉이 왔으면 말풍선
       // 방금(2분 안) 다른 폰에서 체크한 게 있으면 알림
       const r = added[added.length - 1];
       const t = r && Store.task(r.taskId);

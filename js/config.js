@@ -177,10 +177,10 @@ const CONFIG = {
   // multi: true면 하루에 여러 번 체크할 수 있어요 (매일 할 일만. 며칠전 일은 원래 여러 번 돼요)
   // say: 버튼에 적히는 짧은 말 / ask: 팝업·기록에 나오는 지니 말투 (없으면 title을 그대로 써요)
   DEFAULT_TASKS: [
-    { id: "breakfast", title: "아침밥주기", type: "daily", say: "아침밥!", ask: "아침밥 줘!" },
-    { id: "dinner",    title: "저녁밥주기", type: "daily", say: "저녁밥!", ask: "저녁밥 줘!" },
-    { id: "medicine",  title: "약주기",     type: "daily", say: "약!",     ask: "약 챙겨줘!" },
-    { id: "walk",      title: "산책하기",   type: "daily", multi: true, say: "산책!", ask: "산책 가자!" }, // multi: 하루에 여러 번
+    { id: "breakfast", title: "아침밥주기", type: "daily", say: "아침밥!", ask: "아침밥 줘!", nag: "빨리 아침밥 줘!!" },
+    { id: "dinner",    title: "저녁밥주기", type: "daily", say: "저녁밥!", ask: "저녁밥 줘!", nag: "빨리 저녁밥 줘!!" },
+    { id: "medicine",  title: "약주기",     type: "daily", say: "약!",     ask: "약 챙겨줘!", nag: "빨리 약줘!!" },
+    { id: "walk",      title: "산책하기",   type: "daily", multi: true, say: "산책!", ask: "산책 가자!", nag: "빨리 산책 가자!!" }, // multi: 하루에 여러 번
     { id: "grooming",  title: "위생미용",   type: "since", say: "미용",   ask: "미용해줘" },
     { id: "pad",       title: "배변판갈기", type: "since", say: "배변판", ask: "배변판 갈아줘" },
     { id: "nails",     title: "발톱깎기",   type: "since", say: "발톱",   ask: "발톱 깎아줘" },

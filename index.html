@@ -61,7 +61,9 @@
     <div class="bezel"><div class="lcd main-lcd">
       <button id="today-card" class="lcd-date" type="button" aria-label="기록 보기"></button>
       <button id="memo-card" class="lcd-memo" type="button" aria-label="메모 쓰기"></button>
-      <img id="lcd-jini" class="lcd-jini" src="assets/jini_pixel_idle.png" alt="" />
+      <!-- 지니를 누르면 재촉 말풍선 (나 빼고 가족 폰에도 떠요) -->
+      <p id="jini-bubble" class="jini-bubble" hidden></p>
+      <img id="lcd-jini" class="lcd-jini tap" src="assets/jini_pixel_idle.png" alt="지니 — 눌러서 재촉하기" role="button" tabindex="0" />
       <button id="upcoming" class="lcd-ticker" type="button" hidden></button>
     </div></div>
 

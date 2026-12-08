@@ -186,7 +186,26 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
 }
 .lcd-ticker b { font: 400 14px var(--font-dot); }
 .lcd-ticker small { font-size: 11px; color: var(--lcd-ghost); }
-.main-lcd .lcd-jini { top: 16px; }
+.main-lcd .lcd-jini { top: 16px; transition: top .2s ease-out; }
+
+/* 재촉하기: 지니를 누르면 머리 위에 말풍선 (Figma LCD 말풍선) */
+.main-lcd .lcd-jini.tap { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.main-lcd.nagging .lcd-jini { top: 50px; }           /* 말풍선 자리만큼 지니가 내려가요 */
+.lcd-jini.hop { animation: hop .32s ease-out; }
+@keyframes hop { 40% { transform: translateY(-10px); } }
+.jini-bubble {
+  position: absolute; z-index: 3; top: 6px; right: 10px;   /* 오른쪽 기준 → 말이 길어도 화면 밖으로 안 나가요 */
+  max-width: 230px; margin: 0; padding: 4px 10px 5px;
+  border: 2px solid var(--lcd-ink); border-radius: 6px; background: var(--lcd); color: var(--lcd-ink);
+  font: 17px/1.2 var(--font-lcd); text-align: center; word-break: keep-all;
+  transform-origin: calc(100% - 62px) 100%; animation: bubble-in .22s ease-out;
+}
+.jini-bubble::after {          /* 아래로 뾰족한 꼬리 */
+  content: ""; position: absolute; right: 56px; bottom: -8px;   /* 꼬리는 늘 지니 머리 위 */
+  border: 6px solid transparent; border-top-color: var(--lcd-ink); border-bottom: 0;
+}
+.jini-bubble small { display: block; font-size: 11px; color: var(--lcd-ghost); }
+@keyframes bubble-in { from { transform: scale(.6); opacity: 0; } }
 
 /* =========================================================
    매일 버튼 = 지니 음성 버튼 (Figma PopButton)

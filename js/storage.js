@@ -14,7 +14,8 @@
      log         : { 기록id: 완료기록 | null }  누가 언제 했는지 (취소 = null)
      assignments : { 할일id: 담당 | null }      결투로 정해진 담당자
      applied     : { "r"+결투번호: true }       이미 반영한 결투
-     notes       : { memo: 메모 | null }        LCD 한 줄 메모 (가장 최근 것 하나만 보여요)
+     notes       : { memo: 메모 | null,         LCD 한 줄 메모 (가장 최근 것 하나만 보여요)
+                     nag: 재촉 | null }          지니 재촉 말풍선 (가장 최근 것 하나 — 다른 가족 폰에 떠요)
      각 칸에는 { v: 값, ts: 쓴 시각 } 이 들어가요.
 
    ■ 합치는 규칙
@@ -515,6 +516,15 @@ const Store = (() => {
     write("notes", "memo", t ? { text: t, by, at: Date.now() } : null);
   }
 
+  // 재촉하기 — 지니를 누르면 "빨리 약줘!!" 같은 말풍선이 나 빼고 가족 폰에 떠요
+  // 횟수 제한 없음. 매번 새 id를 붙여서, 받는 폰은 처음 보는 id일 때만 말풍선을 띄워요
+  function nag() { return (data.notes && data.notes.nag) || null; }
+  function sendNag(text, taskId, by) {
+    const v = { id: newId("n"), text: String(text || "").slice(0, 30), taskId: taskId || null, by, at: Date.now() };
+    write("notes", "nag", v);
+    return v;
+  }
+
   // 할 일 순서 바꾸기 — ids 순서대로 0, 1, 2… (메인 버튼 · 며칠 됐어? 칸 · 기록 칩 모두 이 순서)
   function reorderTasks(ids) {
     ids.forEach((id, i) => {
@@ -536,7 +546,7 @@ const Store = (() => {
     dateKey, keyToDate, addDays, gap, timeText,
     tasks, task, lastDone, recordOn, recordsOn, since, daysSince, dailyItems, sinceTasks, upcomingOnce, assignment, weekCounts,
     logsOn, logsOfTask, averageGap, dayProgress, countsBetween,
-    complete, undo, reassign, applyDuelResult, addTask, removeTask, reorderTasks, myRole, memo, setMemo,
+    complete, undo, reassign, applyDuelResult, addTask, removeTask, reorderTasks, myRole, memo, setMemo, nag, sendNag,
     attach, pull, startCloud,
     cloudOn: () => cloud.on,
     cloudConnected: () => cloud.on && cloud.connected,
