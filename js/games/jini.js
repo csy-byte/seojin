@@ -262,10 +262,13 @@ const JiniGame = {
       }
 
       // ---------- 손 관절 보기 (인식이 잘 되는지 확인용, SHOW_SKELETON: true일 때만) ----------
+      // 주소 뒤에 ?debug 를 붙여도 보여요 (폰에서 인식 확인용: …/index.html?debug)
+      const SHOW_DEBUG = C.SHOW_SKELETON || /[?&]debug/.test(location.search);
       function drawSkeleton(vr) {
-        if (!C.SHOW_SKELETON) return;
-        p.noStroke(); p.fill(53, 5, 5, 160); p.textAlign(p.LEFT, p.BOTTOM); p.textSize(11 * u); p.textFont("Pretendard");
-        p.text(`손 인식: ${Cam.backend || "-"} · ${Cam.hands.length}개${Cam.lastError ? " · 오류" : ""}`, 10 * u, p.height - 10 * u);
+        if (!SHOW_DEBUG) return;
+        // 왼쪽 위: 계산 장치 · 지금 찾은 손 개수 (아래 안내 띠에 안 가리게 위쪽에)
+        p.noStroke(); p.fill(53, 5, 5, 200); p.textAlign(p.LEFT, p.TOP); p.textSize(13 * u); p.textFont("Pretendard");
+        p.text(`손 인식: ${Cam.backend || "-"} · ${Cam.handsFresh ? Cam.hands.length + "개" : "결과 없음"}${Cam.lastError ? " · 오류" : ""}`, 10 * u, 10 * u);
         if (!Cam.handsFresh) return;
         for (const h of Cam.hands) {
           for (const k of h.keypoints) { const q = toCanvas(k, vr); p.fill(255, 255, 255, 200); p.circle(q.x, q.y, 6 * u); }

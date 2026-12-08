@@ -127,8 +127,8 @@ const Cam = (() => {
         // ⚠️ 페이지에 p5가 있으면 ml5.bodyPose()/handPose()는 모델이 아니라 Promise(나중에 줄게)를 돌려줘요
         //    → await로 진짜 모델을 받아야 해요
         if (which === "hand") {
-          // 손 2개까지, 가벼운 버전 (폰에서 빠르게)
-          m.model = await ml5.handPose({ maxHands: 2, modelType: "lite", runtime: "tfjs" });
+          // 손 2개까지, 정확한 버전 (lite는 빠르지만 폰 앞 1m에서 손을 자주 놓쳐요)
+          m.model = await ml5.handPose({ maxHands: 2, modelType: "full", runtime: "tfjs" });
         } else {
           m.model = await ml5.bodyPose("MoveNet", { modelType: "SINGLEPOSE_LIGHTNING" });
         }
@@ -163,14 +163,16 @@ const Cam = (() => {
   // 크기가 틀리게 들어가는 버그가 있어서 → 캔버스에 그리면 화면에 보이는 그대로 들어가요.
   const frame = document.createElement("canvas");
   const fctx = frame.getContext("2d", { willReadFrequently: true });
-  const FRAME_MAX = 320; // 모델은 어차피 192px로 줄여서 봐요 → 작게 그려도 충분 + 빠름
+  // 몸 모델은 어차피 192px로 줄여서 봐요 → 작게 그려도 충분 + 빠름
+  // 손 모델은 찾은 손 부분만 잘라서 자세히 봐요 → 원본 크기 그대로 넣어야 손가락까지 정확해요
+  const FRAME_MAX = { body: 320, hand: 640 };
   let lastError = null;
 
   async function loop() {
     while (detecting) {
       const vw = video.videoWidth, vh = video.videoHeight;
       if (vw && vh && video.readyState >= 2) {
-        const k = Math.min(1, FRAME_MAX / Math.max(vw, vh));
+        const k = Math.min(1, FRAME_MAX[kind] / Math.max(vw, vh));
         const fw = Math.round(vw * k), fh = Math.round(vh * k);
         if (frame.width !== fw || frame.height !== fh) { frame.width = fw; frame.height = fh; }
         fctx.drawImage(video, 0, 0, fw, fh);

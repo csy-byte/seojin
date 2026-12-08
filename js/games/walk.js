@@ -589,8 +589,9 @@ const WalkGame = {
 
       // 인식 정보 보기 (확인용, SHOW_SKELETON: true일 때만): 계산 장치 · 어깨/몸통 · 기울기 각도
       // 어깨선·몸통선은 그리지 않아요 (어깨 위 기울기 막대가 대신해요)
+      const SHOW_DEBUG = C.SHOW_SKELETON || /[?&]debug/.test(location.search); // 주소 뒤 ?debug 로도 켜져요
       function drawSkeleton(vr) {
-        if (!C.SHOW_SKELETON || !Cam.poseFresh) return;
+        if (!SHOW_DEBUG || !Cam.poseFresh) return;
         p.noStroke(); p.fill(53, 5, 5, 150); p.textAlign(p.LEFT, p.BOTTOM); p.textSize(10 * u); p.textFont("Pretendard");
         p.text(`인식: ${Cam.backend || "-"} · ${bodyMode === "torso" ? "몸통" : bodyMode === "shoulder" ? "어깨" : "-"} ${Math.round(lean)}°`, P.x + 10 * u, P.y + P.h - 40 * u);
       }
