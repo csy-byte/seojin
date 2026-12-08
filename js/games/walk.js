@@ -43,6 +43,7 @@ const WalkGame = {
     let dogX = 0.5, targetX = 0.5;
     let lean = 0;             // 지금 몸 기울기 (도) — 부드럽게
     let leanSeenAt = -9999;
+    const sh = { x: 0, y: 0, w: 0, at: -9999 }; // 화면 속 내 어깨 (가운데 위치 · 어깨너비) → 기울기 막대를 여기에 붙여요
     let bodyMode = "";        // "torso"(엉덩이까지) | "shoulder"(어깨만)
     let touchX = null;        // 대체 조작: 손가락 위치 (0~1)
     let keyDir = 0;           // PC: ← → 키
@@ -213,6 +214,11 @@ const WalkGame = {
         if (!ls || !rs) return;
         const A = toCanvas(ls, vr), B = toCanvas(rs, vr);
         const S = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+        // 어깨 위치 기억 (부드럽게 따라가요. 한동안 안 보였으면 바로 그 자리로)
+        const sw = Math.hypot(A.x - B.x, A.y - B.y);
+        if (p.millis() - sh.at > 1200) { sh.x = S.x; sh.y = S.y; sh.w = sw; }
+        else { sh.x += (S.x - sh.x) * 0.35; sh.y += (S.y - sh.y) * 0.35; sh.w += (sw - sh.w) * 0.35; }
+        sh.at = p.millis();
         const lh = Cam.point("left_hip", c + 0.1), rh = Cam.point("right_hip", c + 0.1);
         let d;
         if (lh && rh) {
@@ -538,21 +544,40 @@ const WalkGame = {
         }
       }
 
-      // 아래쪽 기울기 막대: 내 몸이 얼마나 기울었는지 보여 줘요
+      // 기울기 막대: 내 몸이 얼마나 기울었는지 보여 줘요
+      // - 카메라에 어깨가 보이면 → 내 어깨 위에 걸쳐서, 몸이 기운 만큼 같이 기울어요
+      // - 어깨가 안 보이거나 손가락 조작이면 → 판 아래쪽에 가로로
       function drawLeanMeter() {
-        const w = P.w * 0.62, x0 = P.x + (P.w - w) / 2, y = P.y + P.h - 22 * u;
-        p.noStroke(); p.fill(53, 5, 5, 30);
-        p.rect(x0, y - 4 * u, w, 8 * u, 4 * u);
-        // 가운데 '안 움직임' 구역
-        const dz = (C.DEADZONE_DEG / C.MAX_LEAN_DEG) * (w / 2);
-        p.fill(53, 5, 5, 45); p.rect(x0 + w / 2 - dz, y - 4 * u, dz * 2, 8 * u, 4 * u);
-        const fresh = mode === "camera" ? p.millis() - leanSeenAt < 1200 : true;
+        const now = p.millis();
+        const onBody = mode === "camera" && now - sh.at < 1200;
+        const fresh = mode === "camera" ? now - leanSeenAt < 1200 : true;
         const v = mode === "camera" ? Math.max(-1, Math.min(1, lean / C.MAX_LEAN_DEG)) : targetX * 2 - 1;
+        let cx, cy, w, rot = 0;
+        if (onBody) {
+          w = Math.max(130 * u, Math.min(P.w * 0.8, sh.w * 1.6));          // 어깨너비보다 조금 길게
+          cx = Math.max(P.x + w / 2 + 16 * u, Math.min(P.x + P.w - w / 2 - 16 * u, sh.x));
+          cy = Math.max(P.y + 30 * u, Math.min(P.y + P.h - 30 * u, sh.y));
+          const a = Math.max(-C.MAX_LEAN_DEG, Math.min(C.MAX_LEAN_DEG, lean));
+          rot = (a * Math.PI) / 180;                                        // 오른쪽으로 기울면 오른쪽 끝이 내려가요
+        } else {
+          w = P.w * 0.62; cx = P.x + P.w / 2; cy = P.y + P.h - 22 * u;
+        }
+        const th = (onBody ? 10 : 8) * u;
+        const dz = (C.DEADZONE_DEG / C.MAX_LEAN_DEG) * (w / 2);             // 가운데 '안 움직임' 구역
+        p.push();
+        p.translate(cx, cy);
+        p.rotate(rot);
+        if (onBody) { p.stroke(53, 5, 5, 110); p.strokeWeight(1.5 * u); p.fill(255, 255, 255, 220); }
+        else { p.noStroke(); p.fill(53, 5, 5, 30); }
+        p.rect(-w / 2, -th / 2, w, th, th / 2);
+        p.noStroke(); p.fill(53, 5, 5, onBody ? 55 : 45);
+        p.rect(-dz, -th / 2, dz * 2, th, th / 2);
         p.fill(fresh ? myColor : "#bbaaaa"); p.stroke(255); p.strokeWeight(2.5 * u);
-        p.circle(x0 + w / 2 + v * (w / 2), y, 18 * u);
-        p.noStroke(); p.fill(53, 5, 5, 150); p.textFont("Pretendard"); p.textSize(11 * u);
-        p.textAlign(p.RIGHT, p.CENTER); p.text("◀", x0 - 8 * u, y);
-        p.textAlign(p.LEFT, p.CENTER); p.text("▶", x0 + w + 8 * u, y);
+        p.circle(v * (w / 2), 0, (onBody ? 24 : 18) * u);
+        p.noStroke(); p.fill(53, 5, 5, onBody ? 190 : 150); p.textFont("Pretendard"); p.textSize((onBody ? 13 : 11) * u);
+        p.textAlign(p.RIGHT, p.CENTER); p.text("◀", -w / 2 - 6 * u, 0);
+        p.textAlign(p.LEFT, p.CENTER); p.text("▶", w / 2 + 6 * u, 0);
+        p.pop();
       }
 
       // 뼈대 보기 (인식이 잘 되는지 확인용): 어깨선 + 몸통선만
