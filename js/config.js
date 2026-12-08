@@ -151,6 +151,10 @@ const CONFIG = {
     // 지니 사진 (assets/walk_jini.png, 위에서 본 산책 뒷모습 + 목줄). 없으면 그림으로 그려요
     PHOTO_HEIGHT: 280,    // 사진 높이 (지니 크기 1 기준 px). 숫자↑ = 사진이 커짐 (부딪힘 판정은 그대로)
     PHOTO_ANCHOR: [0.5, 0.027], // 사진에서 머리 꼭대기 위치 (가로·세로 비율) → 그림 지니 머리 꼭대기에 맞춰요
+    // 장애물 도트 (assets/walk_poop0~1 · walk_trash · walk_chicken · walk_bush.png, 32×32)
+    // 숫자 = 도트 한 칸을 몇 px로 그릴지 (412px 폭 기준). 숫자↑ = 장애물 그림이 커짐 (부딪힘 판정 크기는 그대로)
+    PIXEL_SCALE: { poop: 3.2, trash: 5.8, chicken: 5.2, bush: 7.2 },
+    POOP_FRAME_MS: 350,   // 똥 김 모락모락: 두 장을 번갈아 보여 주는 간격
 
     // 카메라가 없는 기기에서 화면을 좌우로 밀어 조종할 수 있게 할지
     ALLOW_TOUCH_FALLBACK: true,

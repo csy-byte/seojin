@@ -717,11 +717,28 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
 }
 .net-banner button { text-decoration: underline; margin-left: 6px; }
 
-/* 세로가 짧은 폰 (갤럭시 S24 크롬 등): 메인 화면을 스크롤 없이 한 화면에 — LCD · 며칠 칸 · 아래 키 간격을 조금씩 */
+/* 세로가 짧은 폰 (갤럭시 S24 크롬 등): 메인 화면을 스크롤 없이 한 화면에
+   매일 버튼은 크게 두고(귀여움 담당), 대신 LCD를 납작하게 + 위아래 간격을 조금씩 */
 @media (max-height: 760px) {
-  .main-lcd { min-height: 164px; }
-  .main-lcd .lcd-jini { width: 112px; height: 112px; top: 14px; }
-  .main-lcd.nagging .lcd-jini { top: 44px; }
+  #screen-main { padding-top: 10px; padding-bottom: 12px; }
+  #screen-main .dev-top { height: 26px; margin-bottom: 4px; }
+  /* LCD: 화면 틀 두께 · 날짜 글씨 · 메모 줄 수 · 지니 크기 줄이기 */
+  #screen-main .bezel { padding: 14px; border-radius: 24px; }
+  #screen-main .bezel > .lcd { box-shadow: 0 0 0 5px var(--teal-deep), 0 0 0 10px var(--mint); }
+  .main-lcd { min-height: 0; padding: 6px 10px 8px; }
+  /* 날짜: 두 줄 → 한 줄 ("12.08  TUE 화요일") */
+  .lcd-date { grid-auto-flow: column; align-items: baseline; justify-content: start; gap: 8px; }
+  .lcd-date b { order: -1; font-size: 30px; }
+  .lcd-date small { font-size: 12px; }
+  .lcd-memo { margin-top: 4px; }
+  .lcd-memo .mt { max-height: 2.4em; padding-top: 3px; }
+  .lcd-memo .mw { padding: 1px 7px 3px; }
+  .main-lcd .lcd-jini { width: 92px; height: 92px; top: 10px; right: 10px; }
+  .main-lcd.nagging .lcd-jini { top: 38px; }
+  .jini-bubble { font-size: 15px; padding: 3px 8px 4px; }
+  .jini-bubble::after { right: 46px; }
+  /* 며칠 됐어? · 아래 키 */
+  .since-panel { padding: 8px 12px 10px; }
   .since-head { margin-bottom: 6px; }
   .since-grid { gap: 6px; }
   .since-cell { gap: 3px; }

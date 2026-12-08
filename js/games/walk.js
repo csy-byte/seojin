@@ -53,6 +53,7 @@ const WalkGame = {
     const fx = [];            // "으악 똥!" 같은 글자 효과
     let reaction = null;      // 지금 지니 반응 { type, t0 }
     let walkImg = null;       // 지니 사진 (assets/walk_jini.png)
+    const pix = {};          // 장애물 도트 그림 { poop0, poop1, trash, chicken, bush }
 
     // ---------- 같은 길 만들기: 씨앗(seed)이 같으면 항상 같은 난수가 나와요 ----------
     function makeRandom(seed) {
@@ -115,6 +116,10 @@ const WalkGame = {
         p.pixelDensity(Math.min(2, window.devicePixelRatio || 1));
         // 지니 사진 (Figma '코드용 사진'의 walk_jini). 없으면 그림 지니
         p.loadImage("assets/walk_jini.png", (img) => { walkImg = img; }, () => { walkImg = null; });
+        // 장애물 도트 그림 (없으면 원래처럼 도형으로 그려요)
+        for (const [key, file] of [["poop0", "walk_poop0"], ["poop1", "walk_poop1"], ["trash", "walk_trash"], ["chicken", "walk_chicken"], ["bush", "walk_bush"]]) {
+          p.loadImage(`assets/${file}.png`, (img) => { pix[key] = img; }, () => {});
+        }
         layout();
       };
       p.windowResized = () => { p.resizeCanvas(stage.clientWidth, stage.clientHeight); layout(); };
@@ -420,6 +425,38 @@ const WalkGame = {
         for (const [bx, by] of BUSH) p.ellipse(x + (bx * -o.side) * s + wob, y + by * s, 109 * s, 124 * s);
       }
 
+      // ---------- 도트 장애물 ----------
+      // 그림의 '몸통' 부분 가운데를 부딪힘 판정 위치에 맞춰요 (32×32 기준 칸 좌표 [x0, y0, x1, y1])
+      // 똥은 김 빼고 똥 덩어리, 치킨은 뼈 빼고 살, 쓰레기는 묶은 끈 빼고 봉투
+      const PIX_BOX = { poop: [5, 13, 25, 30], trash: [10, 10, 27, 29], chicken: [7, 13, 21, 27], bush: [0, 6, 30, 29] };
+      function pixImg(type) {
+        if (type === "poop") return pix[Math.floor(p.millis() / (C.POOP_FRAME_MS || 350)) % 2 ? "poop1" : "poop0"] || pix.poop0;
+        return pix[type];
+      }
+      function drawPixel(o, x, y, s, eaten) {
+        const img = pixImg(o.type);
+        if (!img) return false;
+        // 도트 한 칸 크기 — 화면 실제 픽셀 수에 딱 떨어지게 반올림 (칸마다 굵기가 들쭉날쭉하지 않게)
+        const dpr = p.pixelDensity();
+        const k = Math.max(1, Math.round(((C.PIXEL_SCALE && C.PIXEL_SCALE[o.type]) || 4) * s * dpr)) / dpr;
+        const [x0, y0, x1, y1] = PIX_BOX[o.type];
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        const T = TYPES[o.type];
+        const ctx = p.drawingContext;
+        p.push();
+        // 위치도 실제 픽셀 격자에 맞춰요 (반 칸 어긋나서 흐려 보이지 않게)
+        const snap = (v) => Math.round(v * p.pixelDensity()) / p.pixelDensity();
+        p.translate(snap(x + (o.type === "bush" && o.hit ? Math.sin(p.millis() * 0.06) * 4 * s : 0)), snap(y + T.oy * s));
+        if (o.type === "chicken" || o.type === "bush") p.scale(o.side, 1);   // 좌우 방향 랜덤
+        if (eaten > 0) p.scale(1 - eaten * 0.85);                             // 치킨: 먹히는 중이면 점점 작아짐
+        ctx.imageSmoothingEnabled = false;                                    // 도트가 뭉개지지 않게 (또렷한 네모)
+        p.imageMode(p.CORNER);
+        p.image(img, Math.round(-cx) * k, Math.round(-cy) * k, img.width * k, img.height * k);
+        ctx.imageSmoothingEnabled = true;
+        p.pop();
+        return true;
+      }
+
       // front = false: 지니보다 위(뒤)에 있는 것 / true: 지니보다 아래(앞)에 있는 것
       // → 지니 그리기 전후로 나눠 그려서 겹칠 때 앞뒤가 자연스럽게
       function drawObstacles(front) {
@@ -431,6 +468,8 @@ const WalkGame = {
           const x = laneX(o.x), s = o.s * u;
           // 치킨은 부딪힌 순간부터 냠냠 먹혀서 사라져요
           const eaten = o.type === "chicken" && o.hit && reaction ? Math.min(1, (now - reaction.t0) / (C.STUN_SEC.chicken * 1000)) : 0;
+          if (o.type === "chicken" && eaten >= 1) continue;
+          if (drawPixel(o, x, y, s, eaten)) continue;                    // 도트 그림이 있으면 그걸로
           if (o.type === "poop") drawPoop(o, x, y, s);
           else if (o.type === "trash") drawTrash(o, x, y, s);
           else if (o.type === "chicken") { if (eaten < 1) drawChicken(o, x, y, s, eaten); }
