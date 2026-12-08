@@ -223,6 +223,25 @@ const App = (() => {
     renderDaily();
     renderSince();
     renderRoomBar();
+    fitMain();
+  }
+
+  // 메인이 화면보다 길면 → 매일 버튼(지그재그)만 조금 작게 해서 스크롤 없이 한 화면에
+  // (버튼 크기 단위 --u 를 메인 화면에서만 줄여요. 너무 작아지지 않게 0.64까지만)
+  function fitMain() {
+    const dev = $("#screen-main"), grid = $("#daily-list");
+    if (!dev || dev.hidden || !grid) return;
+    dev.style.removeProperty("--u");
+    const btn = grid.querySelector(".pop-btn");
+    if (!btn) return;
+    const cs = getComputedStyle(dev);
+    const avail = window.innerHeight - parseFloat(cs.marginTop) - parseFloat(cs.marginBottom) - 8; // 8 = 아래 그림자
+    const over = dev.offsetHeight - avail;
+    if (over <= 0) return;
+    const u = btn.offsetWidth / 160;            // 지금 버튼 단위 (버튼 폭 = 160u)
+    const gh = grid.offsetHeight;               // 버튼 영역 높이 (줄 수 × 150u)
+    const nu = Math.max(0.64, u * (gh - over) / gh);
+    dev.style.setProperty("--u", nu.toFixed(3) + "px");
   }
 
   // 일력 (탁상달력 한 장) — 누르면 기록 화면
@@ -249,9 +268,10 @@ const App = (() => {
 
   // 가족 발바닥: 최근 7일 동안 많이 한 사람일수록 커져요 (자리는 사람마다 고정)
   // 기여도 스티커 자리 (1~4위) — 지그재그 버튼 사이 빈 곳 (Figma 배치)
+  // 높이는 버튼 크기 단위(--u)에 맞춰서 → 화면이 짧아 버튼이 작아져도 스티커가 아래로 삐져나가지 않게
   const STICK = [
-    { pos: "right:0;top:4px", r: -8 }, { pos: "right:4px;top:96px", r: 10 },
-    { pos: "left:0;top:166px", r: -10 }, { pos: "left:12px;top:236px", r: 8 },
+    { pos: "right:0;top:calc(4 * var(--u))", r: -8 }, { pos: "right:4px;top:calc(96 * var(--u))", r: 10 },
+    { pos: "left:0;top:calc(166 * var(--u))", r: -10 }, { pos: "left:12px;top:calc(236 * var(--u))", r: 8 },
   ];
   function renderPaws() {
     const c = Store.weekCounts();
@@ -1649,6 +1669,11 @@ const App = (() => {
       const t = r && Store.task(r.taskId);
       if (t && Date.now() - r.at < 120000 && (screen === "main" || screen === "log")) toast(`${Net.iga(r.by)} ${t.title} 완료!`);
     });
+
+    // 화면 크기가 바뀌면(주소창이 숨거나 폰을 돌리면) 메인 버튼 크기 다시 맞추기
+    window.addEventListener("resize", () => { if (screen === "main") fitMain(); });
+    // 글꼴이 늦게 들어오면 높이가 바뀌어요 → 다 들어온 뒤 한 번 더
+    if (document.fonts) document.fonts.ready.then(() => { if (screen === "main") fitMain(); });
 
     // 날짜가 바뀌거나 '며칠 전' 숫자가 바뀌도록 1분마다 다시 그리기
     setInterval(() => { if (screen === "main") renderMain(); }, 60000);

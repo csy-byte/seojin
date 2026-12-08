@@ -62,7 +62,8 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--outside); color: var(--ink); font-family: var(--font); }
-body { min-height: 100dvh; overscroll-behavior: none; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+/* flow-root: 기기의 위쪽 여백이 body 밖으로 새어 나가 화면이 44px 더 길어지던 문제 막기 */
+body { display: flow-root; min-height: 100dvh; overscroll-behavior: none; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 input { font: inherit; }
 [hidden] { display: none !important; }
@@ -74,9 +75,10 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
 .device {
   position: relative;
   width: min(384px, calc(100vw - 24px));
-  min-height: calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  margin: 44px auto 30px;
-  padding: 16px 18px 26px;
+  /* 위 30 (튀어나온 탭·키링 자리) + 아래 18 + 그림자 8 = 56 → 화면 높이에 딱 맞게 */
+  min-height: calc(100dvh - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin: 30px auto 18px;
+  padding: 14px 18px 18px;
   background: var(--cream);
   border: 3px solid var(--rim);
   border-radius: 42px;
@@ -101,7 +103,7 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
 .device > * { position: relative; z-index: 1; }
 
 /* 맨 위 줄: 장식 알약 · 로고 · SYNC(서버 연결 불빛) */
-.dev-top { display: flex; align-items: center; gap: 4px; height: 30px; margin: 2px 8px 10px; }
+.dev-top { display: flex; align-items: center; gap: 4px; height: 30px; margin: 0 8px 8px; }
 .dev-top::before { /* 키링 */
   content: ""; position: absolute; left: -46px; top: -42px;
   width: 36px; height: 36px; border-radius: 50%; border: 8px solid #3dcfaf;
@@ -212,7 +214,7 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
    미완료 = 튀어나와 있음 / 완료 = 눌려 들어감
    발바닥: 흰 외곽선 = 담당 없음 · 외곽선 색 = 담당자 · 채움 = 해준 사람
    ========================================================= */
-.pad-area { position: relative; margin: 16px -6px 6px; }
+.pad-area { position: relative; margin: 10px -6px 2px; }
 .pop-grid {
   display: grid;
   grid-template-columns: repeat(2, calc(140 * var(--u)));
@@ -295,7 +297,7 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
    며칠 됐어? (핑크 패널 + 작은 LCD 칸)
    ========================================================= */
 .since-panel {
-  margin-top: 14px; padding: 10px 14px 14px;
+  margin-top: 10px; padding: 10px 14px 12px;
   border-radius: 22px; background: var(--panel-pink); box-shadow: 0 6px 0 var(--panel-pink-side);
 }
 .since-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 2px 10px; }
@@ -319,7 +321,7 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
 /* =========================================================
    보조 조작 (아래 키 줄)
    ========================================================= */
-.dock { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 26px; }
+.dock { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 18px; }
 .dock .pill-key { flex: 1; }
 .dock-add-label { position: absolute; right: 0; top: -20px; width: 64px; text-align: center; font: 12px var(--font-key); color: var(--ink); }
 .room-leds { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
@@ -714,6 +716,18 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
   background: #eb5555; color: #fff; font: 13px var(--font-key); text-align: center; z-index: 50;
 }
 .net-banner button { text-decoration: underline; margin-left: 6px; }
+
+/* 세로가 짧은 폰 (갤럭시 S24 크롬 등): 메인 화면을 스크롤 없이 한 화면에 — LCD · 며칠 칸 · 아래 키 간격을 조금씩 */
+@media (max-height: 760px) {
+  .main-lcd { min-height: 164px; }
+  .main-lcd .lcd-jini { width: 112px; height: 112px; top: 14px; }
+  .main-lcd.nagging .lcd-jini { top: 44px; }
+  .since-head { margin-bottom: 6px; }
+  .since-grid { gap: 6px; }
+  .since-cell { gap: 3px; }
+  .sc-lcd { height: 30px; padding-top: 5px; }
+  .dock { margin-top: 14px; }
+}
 
 /* 동작 줄이기 설정이면 애니메이션 끄기 */
 @media (prefers-reduced-motion: reduce) {
