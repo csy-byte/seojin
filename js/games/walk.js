@@ -562,36 +562,35 @@ const WalkGame = {
         } else {
           w = P.w * 0.62; cx = P.x + P.w / 2; cy = P.y + P.h - 22 * u;
         }
-        const th = (onBody ? 10 : 8) * u;
+        const th = (onBody ? 14 : 8) * u;
         const dz = (C.DEADZONE_DEG / C.MAX_LEAN_DEG) * (w / 2);             // 가운데 '안 움직임' 구역
         p.push();
         p.translate(cx, cy);
         p.rotate(rot);
-        if (onBody) { p.stroke(53, 5, 5, 110); p.strokeWeight(1.5 * u); p.fill(255, 255, 255, 220); }
-        else { p.noStroke(); p.fill(53, 5, 5, 30); }
-        p.rect(-w / 2, -th / 2, w, th, th / 2);
-        p.noStroke(); p.fill(53, 5, 5, onBody ? 55 : 45);
-        p.rect(-dz, -th / 2, dz * 2, th, th / 2);
-        p.fill(fresh ? myColor : "#bbaaaa"); p.stroke(255); p.strokeWeight(2.5 * u);
-        p.circle(v * (w / 2), 0, (onBody ? 24 : 18) * u);
-        p.noStroke(); p.fill(53, 5, 5, onBody ? 190 : 150); p.textFont("Pretendard"); p.textSize((onBody ? 13 : 11) * u);
+        if (onBody) {
+          // 카메라 영상 위에서도 잘 보이게: 진한 막대 + 흰 테두리
+          p.stroke(255); p.strokeWeight(3 * u); p.fill(46, 59, 30, 210);
+          p.rect(-w / 2, -th / 2, w, th, th / 2);
+          p.noStroke(); p.fill(215, 234, 177, 200);                      // 가운데 '안 움직임' 구역 (LCD 연두)
+          p.rect(-dz, -th / 2 + 3 * u, dz * 2, th - 6 * u, th / 2);
+        } else {
+          p.noStroke(); p.fill(53, 5, 5, 30);
+          p.rect(-w / 2, -th / 2, w, th, th / 2);
+          p.fill(53, 5, 5, 45);
+          p.rect(-dz, -th / 2, dz * 2, th, th / 2);
+        }
+        p.fill(fresh ? myColor : "#bbaaaa"); p.stroke(255); p.strokeWeight(3 * u);
+        p.circle(v * (w / 2), 0, (onBody ? 30 : 18) * u);
+        p.noStroke(); p.fill(53, 5, 5, onBody ? 220 : 150); p.textFont("Pretendard"); p.textSize((onBody ? 15 : 11) * u);
         p.textAlign(p.RIGHT, p.CENTER); p.text("◀", -w / 2 - 6 * u, 0);
         p.textAlign(p.LEFT, p.CENTER); p.text("▶", w / 2 + 6 * u, 0);
         p.pop();
       }
 
-      // 뼈대 보기 (인식이 잘 되는지 확인용): 어깨선 + 몸통선만
+      // 인식 정보 보기 (확인용, SHOW_SKELETON: true일 때만): 계산 장치 · 어깨/몸통 · 기울기 각도
+      // 어깨선·몸통선은 그리지 않아요 (어깨 위 기울기 막대가 대신해요)
       function drawSkeleton(vr) {
         if (!C.SHOW_SKELETON || !Cam.poseFresh) return;
-        const c = 0.15;
-        const get = (n) => { const k = Cam.point(n, c); return k ? toCanvas(k, vr) : null; };
-        const ls = get("left_shoulder"), rs = get("right_shoulder"), lh = get("left_hip"), rh = get("right_hip");
-        p.stroke(255, 255, 255, 200); p.strokeWeight(4 * u);
-        if (ls && rs) p.line(ls.x, ls.y, rs.x, rs.y);
-        if (ls && rs && lh && rh) {
-          p.stroke(myColor);
-          p.line((ls.x + rs.x) / 2, (ls.y + rs.y) / 2, (lh.x + rh.x) / 2, (lh.y + rh.y) / 2);
-        }
         p.noStroke(); p.fill(53, 5, 5, 150); p.textAlign(p.LEFT, p.BOTTOM); p.textSize(10 * u); p.textFont("Pretendard");
         p.text(`인식: ${Cam.backend || "-"} · ${bodyMode === "torso" ? "몸통" : bodyMode === "shoulder" ? "어깨" : "-"} ${Math.round(lean)}°`, P.x + 10 * u, P.y + P.h - 40 * u);
       }
