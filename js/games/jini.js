@@ -81,10 +81,10 @@ const JiniGame = {
         u = p.width / 412;
       };
 
-      // 지니가 돌아다닐 수 있는 범위 (위쪽은 제목/타이머 자리라 비워 둠)
+      // 지니가 돌아다닐 수 있는 범위 (제목/타이머는 게임 화면 밖에 있어서 위쪽도 다 써요)
       function bounds() {
         const r = R();
-        return { x0: r * 1.2, x1: p.width - r * 1.2, y0: p.height * 0.34, y1: p.height * 0.84 - r };
+        return { x0: r * 1.2, x1: p.width - r * 1.2, y0: r * 1.4, y1: p.height * 0.86 - r };
       }
 
       // ---------- 지니 움직임 ----------

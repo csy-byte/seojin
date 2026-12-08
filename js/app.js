@@ -1334,6 +1334,7 @@ const App = (() => {
     ["3", "2", "1", "시작!"].forEach((txt, i) => {
       duel.timers.push(setTimeout(() => {
         el.textContent = txt;
+        el.classList.toggle("go", !/^\d$/.test(txt));   // "시작!"은 작게
         el.style.animation = "none"; void el.offsetWidth; el.style.animation = "";
       }, i * step));
     });

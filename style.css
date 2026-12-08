@@ -582,6 +582,12 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
    결투 화면
    ========================================================= */
 .duel-panel { display: flex; flex-direction: column; }
+/* 룰렛 · 안내 · 카운트다운 · 게임: 기기 크기를 화면 높이에 고정하고, 남는 높이는 화면 틀(LCD)이 채워요
+   (예전엔 단계마다 LCD 높이가 정해져 있어서 기기가 커졌다 작아졌다 했어요) */
+#screen-duel { display: flex; flex-direction: column; }
+#screen-duel > .duel-panel { flex: 1; min-height: 0; }
+#duel-roulette > .bezel, #duel-intro > .bezel, #duel-countdown > .bezel, #duel-play > .game-bezel { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#duel-roulette .lcd, #duel-intro .lcd, #duel-countdown .lcd, #duel-play .game-stage { flex: 1; }
 .task-sticker {
   align-self: center; margin: -2px 0 12px; padding: 5px 14px 6px;
   border-radius: 14px; background: var(--white); box-shadow: 0 2px 3px rgba(56, 26, 40, .22);
@@ -592,7 +598,7 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
 #intro-cancel { align-self: center; width: 140px; margin-top: 14px; }
 
 /* 룰렛 */
-.roulette-lcd { min-height: 380px; display: grid; align-content: start; justify-items: center; padding-top: 16px; }
+.roulette-lcd { min-height: 300px; display: grid; align-content: start; justify-items: center; padding-top: 16px; }
 .roulette-window { display: grid; place-items: center; width: 210px; height: 190px; margin-top: 24px; border: 3px solid var(--lcd-ink); border-radius: 12px; }
 .roulette-card { display: grid; justify-items: center; gap: 8px; }
 .roulette-card .emoji { font-size: 40px; line-height: 1; filter: grayscale(1) contrast(1.4); opacity: .8; }
@@ -604,7 +610,7 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
 .lever::after { content: ""; position: absolute; left: 2px; top: 0; width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #ffb3d4, #ff7db5 60%); box-shadow: 0 3px 4px rgba(56, 26, 40, .3), var(--lip); }
 
 /* 안내 */
-.intro-lcd { min-height: 330px; padding: 14px 12px; }
+.intro-lcd { min-height: 300px; padding: 14px 12px; }
 .intro-lcd .lcd-title { margin-bottom: 12px; }
 .intro-box { padding: 8px 12px; border: 2px solid var(--lcd-ink); border-radius: 6px; background: var(--lcd-light); font: 15px/1.5 var(--font-lcd); }
 .intro-box p { margin: 0 0 4px; display: grid; grid-template-columns: 38px 1fr; }
@@ -614,9 +620,10 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
 .sensor-note { margin: 12px 64px 0 0; font: 13px/1.4 var(--font-lcd); opacity: .8; min-height: 1.2em; }
 
 /* 카운트다운 */
-.count-lcd { min-height: 520px; display: grid; justify-items: center; align-content: start; padding-top: 30px; }
+.count-lcd { min-height: 300px; display: grid; justify-items: center; align-content: center; padding: 20px 14px; }
 .countdown-num { margin: 0; font: 400 200px/1 var(--font-dot); color: var(--lcd-ink); animation: pop .9s ease-out infinite; }
-.countdown-sub { margin: 10px 0 0; font: 22px var(--font-lcd); }
+.countdown-num.go { font: 400 84px/1.1 var(--font-lcd); }   /* "시작!"은 숫자 글꼴에 한글이 없어서 LCD 글꼴로, 크기도 작게 */
+.countdown-sub { margin: 10px 0 0; font: 22px/1.35 var(--font-lcd); text-align: center; word-break: keep-all; }
 .count-lcd .lcd-jini { position: static; width: 96px; height: 96px; margin-top: 16px; }
 @keyframes pop { 0% { transform: scale(1.3); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 100% { opacity: .9; } }
 
@@ -629,10 +636,10 @@ img.pixel, .lcd-jini { image-rendering: pixelated; image-rendering: crisp-edges;
 .hud-timer-box small { font: 12px var(--font-lcd); }
 .game-bezel { padding: 19px; }
 .game-stage {
-  position: relative; height: max(320px, calc(100dvh - 360px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  position: relative; min-height: 300px;   /* 높이는 기기 남는 자리만큼 (위 #duel-play 규칙) */
   border-radius: 10px; overflow: hidden; background: #fff7e2; touch-action: none;
 }
-.game-stage canvas { display: block; }
+.game-stage canvas { display: block; position: absolute; left: 0; top: 0; }   /* 캔버스가 틀 크기를 밀어내지 않게 */
 .hud-mode { position: absolute; left: 30px; right: 30px; bottom: 28px; margin: 0; padding: 4px 10px; border-radius: 6px; background: var(--lcd-ink); color: var(--lcd); font: 13px/1.3 var(--font-lcd); text-align: center; z-index: 4; }
 .sensor-resume, .judging {
   position: absolute; inset: 19px; border-radius: 10px;

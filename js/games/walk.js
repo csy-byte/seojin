@@ -98,15 +98,13 @@ const WalkGame = {
       const K = () => C.DOG_SCALE * u; // 지니 크기 비율
 
       function layout() {
-        // 크기 비율: 가로(412)와 세로(917) 중 더 빠듯한 쪽에 맞춰요
-        // → 폰(세로 화면)은 가로 기준, 노트북(가로로 넓은 화면)은 세로 기준이라 안 잘려요
-        u = Math.min(p.width / 412, p.height / 917);
-        // Figma: 412×917 화면에서 판 = x 22, y 160, 362×716
-        const top = Math.min(p.height * (160 / 917), 170 * u);
-        const h = p.height - top - Math.max(16 * u, p.height * (41 / 917));
-        // 판 너비: 폰은 화면 꽉 차게, 노트북은 높이의 0.75배까지만 (너무 넓으면 지니가 끝까지 못 감)
-        const w = Math.min(p.width - 44 * u, h * 0.75);
-        P = { x: (p.width - w) / 2, y: top, w, h };
+        // 판(카메라 영상이 보이는 길)이 게임 화면을 꽉 채워요 (제목·타이머는 화면 밖 기기에 있어요)
+        // 판 너비: 폰은 꽉 차게, 노트북처럼 넓으면 높이의 0.75배까지만 (너무 넓으면 지니가 끝까지 못 감)
+        const h = p.height;
+        const w = Math.min(p.width, h * 0.75);
+        // 크기 비율: Figma 판(362×716) 기준, 가로·세로 중 더 빠듯한 쪽에 맞춰요
+        u = Math.min(w / 362, h / 716);
+        P = { x: (p.width - w) / 2, y: 0, w, h };
         panelRect = P;
       }
 
